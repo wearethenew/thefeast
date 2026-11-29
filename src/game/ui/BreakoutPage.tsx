@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { useGame } from "../store";
-import { BreakoutPanel } from "./BreakoutPanel";
+import { BreakoutPanel, SessionList } from "./BreakoutPanel";
 import { PageFrame } from "./PageFrame";
 import { Shell, field, label } from "./Shell";
 
@@ -31,6 +31,7 @@ export default function BreakoutPage() {
   };
   return (
     <PageFrame>
+      <div className="flex w-full flex-col items-center">
       {ticket ? (
         <div className="w-full max-w-2xl">
           <BreakoutPanel
@@ -69,6 +70,14 @@ export default function BreakoutPage() {
           </form>
         </Shell>
       )}
+      {/* the sessions, before any ticket ID too: what's on, and what you're choosing between */}
+      {!ticket && (
+        <div className="mt-6 w-full max-w-2xl">
+          <div className="mb-3 text-center text-[11px] font-semibold uppercase tracking-[0.2em] text-white/60">Saturday&apos;s breakout sessions</div>
+          <SessionList />
+        </div>
+      )}
+      </div>
     </PageFrame>
   );
 }
