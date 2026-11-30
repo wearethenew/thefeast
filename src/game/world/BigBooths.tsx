@@ -5,7 +5,9 @@ import * as THREE from "three";
 import type { Booth } from "./compound";
 import { Text } from "@react-three/drei";
 import { MERCH } from "../data/merch";
-import { foldedTeeTexture, merchTexture } from "./merchTextures";
+import { foldedTeeTexture, photoTexture } from "./merchTextures";
+import { STORE } from "../data/store";
+import { FIRST_WALKERS, useCrowdProgress } from "../crowd/CrowdBaker";
 import { sizedForDevice } from "../quality";
 
 // The two big booths on the forecourt, built like real event structures: a branded registration
@@ -152,26 +154,24 @@ export function RegistrationPavilion({ t }: { t: Booth }) {
 export function MerchStore({ t }: { t: Booth }) {
   const { w, d } = t;
   const h = 4.0;
-  const back = useMemo(() => backdrop("FEAST MERCH", "The Torch collection · pre-order now", "#7d0f22", "#e8336d"), []);
+  const back = useMemo(() => backdrop("FEAST MERCH", "The Feast'26 collection · shop now", "#7d0f22", "#e8336d"), []);
   const wall = -d / 2 + 0.5;
-  // what hangs on the two gridwalls either side of the banner: [item, colour, row]
+  // the store's own photos, framed on the two gridwalls either side of the banner (three over three
+  // on each): every item in the range, then more of the shirts, tees and jerseys. Each one opens the
+  // board on that item. The photos load once the opening film can start, so they never hold it up.
+  const photosOn = useCrowdProgress() >= FIRST_WALKERS;
   const hung = useMemo(() => {
-    const [tee, hoodie, cap, tote] = MERCH;
-    return [
-      // every tee print, in each colour, and the hoodies under them
-      { x: -4.1, items: [[tee, 0, 0], [tee, 1, 1], [tee, 2, 2], [hoodie, 0, 0], [hoodie, 1, 0], [hoodie, 0, 0]] },
-      { x: 4.1, items: [[tee, 2, 1], [tote, 0, 0], [tee, 0, 2], [cap, 0, 0], [cap, 1, 0], [cap, 2, 0]] },
-    ].map((g) =>
-      g.items.map(([item, c, design], i) => {
-        const m = item as (typeof MERCH)[number];
-        const small = m.id === "cap";
-        // life size: a tee is about 0.75 m across (its art fills ~70% of the square), so it reads
-        // right next to the people and their torches
-        const size = small ? 0.62 : m.id === "hoodie" ? 1.3 : m.id === "tote" ? 1.0 : 1.15;
-        return { x: g.x + ((i % 3) - 1) * 1.02, y: i < 3 ? 2.25 : 1.05, size, tex: merchTexture(m.id, m.colors[c as number].hex, design as number) };
-      }),
-    ).flat();
-  }, []);
+    if (!photosOn) return [];
+    const by = (slug: string, n = 0) => {
+      const p = STORE.find((x) => x.slug.startsWith(slug))!;
+      return { slug: p.slug, photo: p.photos[Math.min(n, p.photos.length - 1)] };
+    };
+    const walls = [
+      { x: -4.1, items: [by("get-lit-shirt"), by("mvmnt-tee"), by("burn-burn-burn"), by("get-lit-face-caps"), by("mvmnt-face-cap"), by("get-lit-totes")] },
+      { x: 4.1, items: [by("burn-jersey"), by("mvmnt-tee", 1), by("get-lit-shirt", 1), by("burn-jersey", 1), by("get-lit-face-caps", 1), by("burn-burn-burn", 1)] },
+    ];
+    return walls.flatMap((g) => g.items.map((it, i) => ({ ...it, x: g.x + ((i % 3) - 1) * 1.02, y: i < 3 ? 2.25 : 1.05, tex: photoTexture(it.photo) })));
+  }, [photosOn]);
   const stacks = useMemo(() => MERCH[0].colors.map((c) => foldedTeeTexture(c.hex)), []);
   return (
     <group position={[t.x, 0, t.z]} rotation-y={t.face}>
@@ -188,7 +188,7 @@ export function MerchStore({ t }: { t: Booth }) {
           <boxGeometry args={[w * 0.6, 1.0, 0.18]} />
         </mesh>
         <Text position={[0, 0, 0.1]} fontSize={0.55} anchorX="center" anchorY="middle" letterSpacing={0.08}>
-          PRE-ORDER YOUR MERCH
+          SHOP THE MERCH
           <meshBasicMaterial color={[2.4, 1.9, 0.9]} toneMapped={false} />
         </Text>
       </group>
@@ -210,13 +210,16 @@ export function MerchStore({ t }: { t: Booth }) {
       ))}
       {hung.map((g, i) => (
         <group key={i} position={[g.x, g.y, wall + 0.06]}>
-          {/* the hook it hangs from */}
-          <mesh position={[0, g.size / 2 - 0.02, 0.02]} material={gold}>
-            <boxGeometry args={[0.02, 0.02, 0.1]} />
+          {/* the hook it hangs from, a black frame and the photo; tapping it opens that item (see BoothBoards) */}
+          <mesh position={[0, 0.53, 0.02]} material={gold}>
+            <boxGeometry args={[0.02, 0.06, 0.1]} />
           </mesh>
-          <mesh>
-            <planeGeometry args={[g.size, g.size]} />
-            <meshStandardMaterial map={g.tex} transparent alphaTest={0.05} roughness={0.9} side={THREE.DoubleSide} />
+          <mesh material={black} castShadow userData={{ merchSlug: g.slug }} onPointerOver={noop}>
+            <boxGeometry args={[0.82, 1.06, 0.04]} />
+          </mesh>
+          <mesh position-z={0.021} userData={{ merchSlug: g.slug }} onPointerOver={noop}>
+            <planeGeometry args={[0.74, 0.98]} />
+            <meshStandardMaterial map={g.tex} roughness={0.6} emissiveMap={g.tex} emissive="#ffffff" emissiveIntensity={0.32} />
           </mesh>
         </group>
       ))}
@@ -250,6 +253,9 @@ export function MerchStore({ t }: { t: Booth }) {
     </group>
   );
 }
+
+/** Registers a photo for taps (the booth's own tap target reads which one was under the finger). */
+const noop = () => {};
 
 /** A white wire gridwall panel. */
 function Grid({ w, h, y }: { w: number; h: number; y: number }) {

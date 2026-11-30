@@ -3,7 +3,7 @@ import Client from "./Client";
 
 export const metadata: Metadata = {
   title: "Merch · The Feast 2026",
-  description: "Pre-order The Feast 2026: The Torch merch and pick it up at the Merch booth.",
+  description: "Shop The Feast'26 merch: shirts, tees, jerseys, caps and totes from The New Merchandise.",
 };
 
 export default function Page() {

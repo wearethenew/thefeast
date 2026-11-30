@@ -1,13 +1,13 @@
 "use client";
 
-import { MerchPanel } from "./MerchPanel";
+import { MerchStorePanel } from "./MerchStorePanel";
 import { PageFrame } from "./PageFrame";
 
-/** thefeast.wearethenew.org/merch: pre-order Feast merch without going into the game. */
+/** thefeast.wearethenew.org/merch: the Feast'26 merch store, without going into the game. */
 export default function MerchPage() {
   return (
     <PageFrame>
-      <MerchPanel standalone onClose={() => (window.location.href = "/")} />
+      <MerchStorePanel onClose={() => (window.location.href = "/")} />
     </PageFrame>
   );
 }

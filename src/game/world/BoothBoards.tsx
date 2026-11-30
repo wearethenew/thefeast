@@ -5,11 +5,12 @@ import { useMemo } from "react";
 import * as THREE from "three";
 import { useGame } from "../store";
 import { BoardContext, BoothPanels } from "../ui/BoothPanels";
+import { openMerch } from "../ui/MerchStorePanel";
 import { sheetForms, useSheetForms } from "../ui/useSmallScreen";
 import { COMPOUND, TENTS, boothBoard, toWorld, type Booth } from "./compound";
 
 // Each booth's display board: tapping a booth's button flies the camera in to it, and the form
-// (register, pre-order, the WEND game, the help desks) is on the board, in the world.
+// (register, the merch store, the WEND game, the help desks) is on the board, in the world.
 
 /** Form size on the board, in CSS pixels. */
 const PX: Record<string, [number, number]> = { register: [560, 780], merch: [780, 640], game: [660, 780], travel: [720, 760], lodging: [720, 760] };
@@ -70,7 +71,7 @@ function Board({ t, open: wanted }: { t: Booth; open: boolean }) {
   const [W, H] = boardSize(t.id);
   const [pw, ph] = px(t.id);
   const [bx, bz, facing] = boothBoard(t);
-  const face = useMemo(() => boardFace(t.id === "register" ? "REGISTER HERE" : t.id === "merch" ? "PRE-ORDER HERE" : t.label.toUpperCase(), "Tap the button to open"), [t]);
+  const face = useMemo(() => boardFace(t.id === "register" ? "REGISTER HERE" : t.id === "merch" ? "SHOP HERE" : t.label.toUpperCase(), "Tap the button to open"), [t]);
   const big = t.id === "register" || t.id === "merch";
   // the small booths' boards only stand up while their form is open
   if (!big && !open) return null;
@@ -133,6 +134,9 @@ export function BoothBoards() {
                   // a tap, not the end of a drag to look around
                   if (e.delta > 8) return;
                   e.stopPropagation();
+                  // a product photo on the merch store's walls opens the store on that item
+                  const photo = t.id === "merch" && e.intersections.find((i) => i.object.userData.merchSlug);
+                  if (photo) return openMerch(photo.object.userData.merchSlug);
                   set({ panel: t.id });
                 }}
                 onPointerOver={() => (document.body.style.cursor = "pointer")}

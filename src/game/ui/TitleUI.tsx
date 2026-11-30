@@ -54,7 +54,7 @@ export function TitleUI() {
               Enter through the gate →
             </button>
             <div className="text-[10px] text-white/70 drop-shadow-[0_1px_3px_rgba(0,0,0,0.9)] sm:text-[11px]">
-              Drag to explore · tap a booth to register, pre-order merch or play a game
+              Drag to explore · tap a booth to register, shop merch or play a game
             </div>
           </div>
         ) : (

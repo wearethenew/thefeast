@@ -7,8 +7,8 @@ import * as THREE from "three";
 import { MERCH, type MerchItem } from "../data/merch";
 import { MerchArt } from "../ui/MerchArt";
 
-// The merch panel's product art, drawn into textures for the 3D store, so what hangs on the
-// booth's walls is the same tee, hoodie, cap and tote you pre-order.
+// Textures for the 3D merch store: the store's product photos framed on its walls, and the drawn
+// product art (from the old pre-order range) for the folded stacks on its tables.
 
 const cache = new Map<string, THREE.CanvasTexture>();
 
@@ -100,5 +100,19 @@ export function foldedTeeTexture(color: string) {
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.anisotropy = 8;
   cache.set(key, tex);
+  return tex;
+}
+
+const loader = new THREE.TextureLoader();
+const photos = new Map<string, THREE.Texture>();
+
+/** A store product photo (public/merch) as a texture: blank until the photo has loaded. */
+export function photoTexture(url: string) {
+  const hit = photos.get(url);
+  if (hit) return hit;
+  const tex = loader.load(url);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
+  photos.set(url, tex);
   return tex;
 }

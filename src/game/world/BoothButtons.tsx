@@ -31,7 +31,7 @@ export function BoothButtons() {
                 big ? "btn-gold animate-[bob_2.4s_ease-in-out_infinite] px-5 py-3 text-sm" : "border border-white/25 bg-black/85 px-3.5 py-2 text-xs text-white"
               }`}
             >
-              {ICON[t.id]} {t.id === "register" ? "Get your Torch" : t.id === "merch" ? "Pre-order your Merch" : t.label}
+              {ICON[t.id]} {t.id === "register" ? "Get your Torch" : t.id === "merch" ? "Shop the Merch" : t.label}
             </button>
           </Html>
         );

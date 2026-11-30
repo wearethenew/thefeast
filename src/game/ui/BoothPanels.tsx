@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from "react";
 import { BoardContext, Shell, label, post } from "./Shell";
-import { MerchPanel } from "./MerchPanel";
+import { MerchStorePanel } from "./MerchStorePanel";
 import { RegisterPanel } from "./RegisterPanel";
 import { BreakoutPanel } from "./BreakoutPanel";
 import { WEND_ANSWERS, WEND_TRIES } from "../data/wend";
@@ -10,7 +10,7 @@ import { useGame } from "../store";
 import { TentPanel } from "./VenueUI";
 import { TorchFirst, useDraft, whoIs } from "./torchFirst";
 
-// The panels the booth buttons open: Get your Torch (registration), Merch pre-order, the WEND
+// The panels the booth buttons open: Get your Torch (registration), the Merch store, the WEND
 // game, and the help desks. One layer for the opening film and for walking the compound.
 
 // the card frame and these panels live in their own files (the /register, /breakout and /merch pages use them
@@ -289,7 +289,7 @@ export function BoothPanels({ id }: { id?: string } = {}) {
   const close = () => set({ panel: null });
   if (!panel) return null;
   if (panel === "register") return <RegisterPanel onClose={close} />;
-  if (panel === "merch") return <MerchPanel onClose={close} />;
+  if (panel === "merch") return <MerchStorePanel onClose={close} />;
   if (panel === "game") return <WendPanel onClose={close} />;
   return <TentPanel id={panel} onClose={close} />;
 }
