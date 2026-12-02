@@ -7,7 +7,7 @@ import { bad, clean } from "@/server/validate";
 
 // Saturday's breakout sessions, booked with the attendant in the Main Hall. Only onsite registrants
 // coming on Saturday can book (checked here against their registration, by ticket ID); one place
-// each, while a session has room. Every answer is kept: a "no" too.
+// each, while a session has room (only Serene has a limit). Every answer is kept: a "no" too.
 //   { ticket, action: "status" }            → eligible?, already answered?, each session's places
 //   { ticket, action: "no" }                → "not now", kept
 //   { ticket, action: "join", session }     → a place, numbered: among all breakout registrations
@@ -38,7 +38,7 @@ export async function POST(req: Request) {
       eligible,
       answered: booked ? "yes" : mine.some((r) => r.answer === "no") ? "no" : null,
       booked: booked ? { session: String(booked.session), number: Number(booked.number) || null, sessionNumber: Number(booked.session_number) || null } : null,
-      sessions: BREAKOUTS.map((b) => ({ id: b.id, cap: b.cap, taken: placed.filter((r) => r.session === b.id).length })),
+      sessions: BREAKOUTS.map((b) => ({ id: b.id, cap: b.cap ?? null, taken: placed.filter((r) => r.session === b.id).length })),
     };
   };
   const action = String(body.action ?? "status");
@@ -64,7 +64,7 @@ export async function POST(req: Request) {
   const b = BREAKOUTS.find((x) => x.id === body.session);
   if (!b) return bad("Pick a breakout session");
   const taken = now.sessions.find((s) => s.id === b.id)!.taken;
-  if (taken >= b.cap) return bad(`${b.name} is full. Please pick another session.`, 409);
+  if (b.cap && taken >= b.cap) return bad(`${b.name} is full. Please pick another session.`, 409);
   // numbered in the order places are taken: what the sheet says, counted again just after saving
   // (two people booking at the same moment can't end up with the same number)
   let number = rows.filter((r) => r.status === "registered").length + 1;
@@ -75,7 +75,7 @@ export async function POST(req: Request) {
     const upTo = fresh.slice(0, at - 1).filter((r) => r.status === "registered");
     const n = upTo.length;
     const sn = upTo.filter((r) => r.session === b.id).length;
-    if (n && sn && sn > b.cap) {
+    if (b.cap && n && sn && sn > b.cap) {
       // the last place went to someone a moment earlier
       await fill("breakouts", at, { status: "full", number: "", session_number: "" });
       return bad(`${b.name} just filled up. Please pick another session.`, 409);

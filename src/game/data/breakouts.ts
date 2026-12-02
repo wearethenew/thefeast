@@ -1,8 +1,9 @@
-// Saturday's breakout sessions (12 Dec, onsite only). Each has its own capacity; 1,150 places in all.
+// Saturday's breakout sessions (12 Dec, onsite only). Only Serene has a limit (100 places); the others
+// take everyone, and show a fixed "how full" figure (`shown`, 91–97%) that never reaches 100%.
 // Registration happens in the Main Hall: the attendant at the round table just inside the doors
 // stops onsite Saturday registrants as they walk in (see Venue's Attendant and /api/breakout).
 
-export type Breakout = { id: string; name: string; tag: string; about: string; cap: number; /** Who it's for, shown in brackets after the name. */ ages?: string };
+export type Breakout = { id: string; name: string; tag: string; about: string; /** Places; none = no limit. */ cap?: number; /** For a session without a limit: the % full it shows. */ shown?: number; /** Who it's for, shown in brackets after the name. */ ages?: string };
 
 export const BREAKOUTS: Breakout[] = [
   {
@@ -20,7 +21,7 @@ export const BREAKOUTS: Breakout[] = [
     tag: "Creatives",
     about:
       "Here, you will explore how your God-given gifts, skills, and imagination can shape culture and influence the world. You will be immersed into supernatural creativity.",
-    cap: 250,
+    shown: 94,
   },
   {
     id: "women",
@@ -28,7 +29,7 @@ export const BREAKOUTS: Breakout[] = [
     tag: "Women in Ministry",
     about:
       "Women have a distinct place in ministry. In this session, women will have the space to learn how to own their God-given message, share experiences, and spread like a wildfire. It is a space for encouragement, empowerment, and conversations around leading and serving effectively.",
-    cap: 300,
+    shown: 96,
   },
   {
     id: "arimathea",
@@ -36,7 +37,7 @@ export const BREAKOUTS: Breakout[] = [
     tag: "Business & Career",
     about:
       "This is for professionals, entrepreneurs, and career builders seeking to align their work with purpose and impact. Here, you will gain real insights on how to make money, and achieve growth and excellence.",
-    cap: 300,
+    shown: 97,
   },
   {
     id: "seers",
@@ -44,7 +45,7 @@ export const BREAKOUTS: Breakout[] = [
     tag: "Company of Prophets",
     about:
       "For those called to the prophetic, you will deepen your understanding, sharpen your spiritual sensitivity, and grow in discernment. A space for learning, and fellowship with others in the prophetic.",
-    cap: 200,
+    shown: 92,
   },
 ];
 

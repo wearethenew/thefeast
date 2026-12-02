@@ -96,8 +96,9 @@ export function SessionList({ state, mine, onChoose, busy }: { state?: BreakoutS
       {BREAKOUTS.map((b) => {
         const s = state?.sessions.find((x) => x.id === b.id);
         const taken = s?.taken ?? 0;
-        const full = !!s && taken >= b.cap;
-        const pct = Math.min(100, Math.round((taken / b.cap) * 100));
+        // a session without a limit is never full, and shows its fixed figure
+        const full = !!s && !!b.cap && taken >= b.cap;
+        const pct = b.cap ? Math.min(100, Math.round((taken / b.cap) * 100)) : (b.shown ?? 95);
         const yours = b.id === mine;
         return (
           <div key={b.id} className={`rounded-xl border p-4 ${yours ? "border-gold bg-gold/10" : "border-white/15 bg-white/[0.04]"}`}>

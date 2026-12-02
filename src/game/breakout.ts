@@ -29,7 +29,7 @@ export type BreakoutState = {
   eligible: boolean;
   answered: "yes" | "no" | null;
   booked: { session: string; number: number | null; sessionNumber: number | null } | null;
-  sessions: { id: string; cap: number; taken: number }[];
+  sessions: { id: string; cap: number | null; taken: number }[];
 };
 
 /** Asks /api/breakout; throws with the server's message when it says no. */
