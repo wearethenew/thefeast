@@ -158,6 +158,8 @@ export function RegisterPanel({ onClose, standalone = false }: { onClose: () => 
     try {
       const r = await post("/api/register", { ...f, member, installation: member ? installation : "", firstTime, attendance, days: attendance === "onsite" ? days : [], kids, kidsCount: Number(kidsCount) || 0, kidsAges: ages, teens, teensCount: Number(teensCount) || 0 });
       setDone({ code: r.code, ticket: r.ticket, qr: r.qr, emailed: r.emailed, days: r.passDays, online: attendance === "online" });
+      // tell the Meta Pixel a registration went through (it's on every page: components/MetaPixel)
+      (window as unknown as { fbq?: (...a: unknown[]) => void }).fbq?.("track", "CompleteRegistration", { content_name: "The Feast 2026", status: attendance });
       // your torch: carried from here on, and the Main Hall's doors open to you
       register({ code: r.code, ticket: r.ticket, qr: r.qr, days: r.passDays, online: attendance === "online", firstName: f.firstName.trim(), name: fullName, email: f.email.trim(), phone: f.phone.trim(), at: Date.now() });
     } catch (x) {

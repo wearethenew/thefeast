@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import localFont from "next/font/local";
 import "./globals.css";
+import { MetaPixel } from "@/components/MetaPixel";
 
 // The New's type (see The-New-App/brand.md): Manrope for text and UI, a bold serif for headings
 // (DM Serif Display, the free stand-in for Larken), Geist Mono for eyebrows and labels
@@ -21,7 +22,10 @@ export const viewport: Viewport = { themeColor: "#000000", width: "device-width"
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   return (
     <html lang="en">
-      <body className={`${manrope.variable} ${serif.variable} ${mono.variable} ${allura.variable} antialiased`}>{children}</body>
+      <body className={`${manrope.variable} ${serif.variable} ${mono.variable} ${allura.variable} antialiased`}>
+        {children}
+        <MetaPixel />
+      </body>
     </html>
   );
 }
