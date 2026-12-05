@@ -3,6 +3,7 @@
 import { useFrame, useThree } from "@react-three/fiber";
 import { Suspense, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import * as THREE from "three";
+import { useGame } from "../store";
 import { crowdFile, preloadAvatar, type AvatarHandle } from "../avatar/Avatar";
 import { Character } from "../avatar/Character";
 import { AVATARS } from "../data/avatars";
@@ -28,7 +29,7 @@ const WALK_ORDER = (() => {
 export const FIRST_WALKERS = 4;
 export const SIT_AVATARS = [0, 3, 6, 8, 10, 12];
 export const STANDING_AVATARS = [1, 4, 7, 11];
-const JOBS = [
+const ALL_JOBS = [
   ...WALK_ORDER.map((i) => ({ avatar: AVATARS[i], i, anim: "walk" as CrowdAnim })),
   ...SIT_AVATARS.map((i) => ({ avatar: AVATARS[i], i, anim: "sit" as CrowdAnim })),
   ...STANDING_AVATARS.flatMap((i) => (["idle", "wave"] as CrowdAnim[]).map((anim) => ({ avatar: AVATARS[i], i, anim }))),
@@ -45,7 +46,7 @@ export const modelKey = (avatar: number, anim: CrowdAnim) => `${avatar}:${anim}`
 export const getModel = (avatar: number, anim: CrowdAnim) => models.get(modelKey(avatar, anim));
 /** Number of baked models; everything is ready at CROWD_MODELS. */
 export const useCrowdProgress = () => useSyncExternalStore(subscribe, () => models.size, () => 0);
-export const CROWD_MODELS = JOBS.length;
+export const CROWD_MODELS = ALL_JOBS.length;
 /** Walk and sit for every avatar: enough to draw the crowd (standing poses join when baked). */
 export const CORE_MODELS = WALK_AVATARS.length + SIT_AVATARS.length;
 
@@ -71,7 +72,11 @@ function dropPageCopy(t: THREE.Texture) {
 }
 
 
+/** The hall's main screen only ever seats people: their seated looks first. */
+const DISPLAY_JOBS = [...ALL_JOBS.filter((j) => j.anim === "sit"), ...ALL_JOBS.filter((j) => j.anim !== "sit")];
+
 export function CrowdBaker() {
+  const [JOBS] = useState(() => (useGame.getState().display ? DISPLAY_JOBS : ALL_JOBS));
   const [job, setJob] = useState(0);
   const [ready, setReady] = useState(false);
   const root = useRef<THREE.Group>(null);
@@ -88,7 +93,7 @@ export function CrowdBaker() {
   useEffect(() => {
     const next = JOBS[job + 1];
     if (next) preloadAvatar(crowdFile(next.avatar.file));
-  }, [job]);
+  }, [job, JOBS]);
   useFrame(() => {
     const next = uploads.current.shift();
     if (next) {

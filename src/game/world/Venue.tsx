@@ -46,6 +46,7 @@ import {
   AUD,
   AUD_GROUP,
   AUD_HEADING,
+  GALLERY,
   GATE,
   GATE_OPENING,
   HALL,
@@ -72,6 +73,7 @@ import { aimWedge, insideHallWorld, outsideWedge, throughDoor, toLocal } from ".
 import { hallAsleep } from "./hallLights";
 import { useBoardZoom } from "./BoothBoards";
 import { YouTubeFrame } from "../ui/youtube";
+import { HallLive } from "./HallLive";
 import { useTouch } from "../ui/useSmallScreen";
 
 // Walking the Fusion Centre compound with your torch: interaction spots, other attendees,
@@ -154,10 +156,10 @@ const inHall = (x: number, z: number) =>
   x > HALL.x0 && x < HALL.x1 && z > HALL.z0 && z < HALL.z1;
 
 /** Facing the screen, as a heading in the compound. */
-const TO_SCREEN = Math.PI + AUD_HEADING;
+export const TO_SCREEN = Math.PI + AUD_HEADING;
 
 /** An empty seat on the hall's floor: auditorium (ax, az) and compound (x, z) coordinates. */
-type FreeSeat = {
+export type FreeSeat = {
   ax: number;
   az: number;
   x: number;
@@ -170,7 +172,7 @@ type FreeSeat = {
  * The hall's empty seats, shared by the people walking in (who fill them) and you: walk up to any
  * of them and sit. `near` is the one you're next to, `mine` the one you're sitting in.
  */
-const seats = {
+export const seats = {
   free: [] as FreeSeat[],
   near: null as FreeSeat | null,
   mine: null as FreeSeat | null,
@@ -220,13 +222,24 @@ const PLAYLIST = MINISTERS.flatMap((m) =>
 );
 
 /** Days, hours, minutes and seconds to the Feast, ticking. */
-function Countdown() {
+/**
+ * When the hall's main screen counts down to: today's start in Lagos from its address
+ * (/hall?start=17:30), otherwise the Feast's own start.
+ */
+function hallStart() {
+  const m = typeof window !== "undefined" ? new URLSearchParams(window.location.search).get("start")?.match(/^(\d{1,2}):(\d{2})$/) : null;
+  if (!m) return FEAST_START;
+  const date = new Intl.DateTimeFormat("en-CA", { timeZone: "Africa/Lagos" }).format(new Date());
+  return Date.parse(`${date}T${m[1].padStart(2, "0")}:${m[2]}:00+01:00`);
+}
+
+function Countdown({ target = FEAST_START, size = 1 }: { target?: number; size?: number }) {
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
     const t = setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(t);
   }, []);
-  const left = Math.max(0, FEAST_START - now) / 1000;
+  const left = Math.max(0, target - now) / 1000;
   const parts = [
     [Math.floor(left / 86400), "days"],
     [Math.floor(left / 3600) % 24, "hrs"],
@@ -235,18 +248,18 @@ function Countdown() {
   ] as const;
   if (!left)
     return (
-      <div style={{ fontSize: 40, fontWeight: 900, color: "#ffc634" }}>
+      <div style={{ fontSize: 40 * size, fontWeight: 900, color: "#ffc634" }}>
         WE&apos;RE LIVE
       </div>
     );
   return (
-    <div style={{ display: "flex", gap: 10 }}>
-      {parts.map(([n, l]) => (
+    <div style={{ display: "flex", gap: 10 * size }}>
+      {parts.filter(([n, l]) => l !== "days" || n > 0 || size === 1).map(([n, l]) => (
         <div
           key={l}
           style={{
-            minWidth: 78,
-            padding: "6px 8px",
+            minWidth: 78 * size,
+            padding: `${6 * size}px ${8 * size}px`,
             textAlign: "center",
             border: "2px solid rgba(255,198,52,0.7)",
             borderRadius: 4,
@@ -255,7 +268,7 @@ function Countdown() {
         >
           <div
             style={{
-              fontSize: 40,
+              fontSize: 40 * size,
               fontWeight: 800,
               lineHeight: 1,
               fontVariantNumeric: "tabular-nums",
@@ -265,7 +278,7 @@ function Countdown() {
           </div>
           <div
             style={{
-              fontSize: 13,
+              fontSize: 13 * size,
               letterSpacing: "0.2em",
               opacity: 0.8,
               marginTop: 3,
@@ -301,8 +314,48 @@ function LedWall() {
       el.style.pointerEvents = "";
     };
   }, [gl]);
+  const display = useGame((s) => s.display);
+  const start = useMemo(() => hallStart(), []);
   const playing = PLAYLIST.find((p) => p.video.id === now?.video);
   const stripH = 112;
+  if (display)
+    // the hall's main screen: what the wall itself will show on the day, the countdown to the start
+    return (
+      <group position={[LED.x, LED.y, LED.z]}>
+        <Html transform scale={(LED.w / WALL_W) * 40} zIndexRange={[5, 0]} occlude="blending">
+          <div
+            style={{
+              width: WALL_W,
+              height: WALL_H,
+              background: "radial-gradient(ellipse at 50% 40%,#16309c,#06134d 55%,#02051a)",
+              display: "flex",
+              flexDirection: "column",
+              alignItems: "center",
+              justifyContent: "center",
+              fontFamily: "var(--font-display), sans-serif",
+              color: "#fff",
+              textAlign: "center",
+            }}
+          >
+            <div style={{ letterSpacing: "0.5em", fontSize: 34, opacity: 0.8 }}>THE FEAST 2026</div>
+            <div
+              style={{
+                fontSize: 170,
+                fontWeight: 900,
+                lineHeight: 0.95,
+                background: "linear-gradient(180deg,#fff3c4,#f6c35a 40%,#c98a22 65%,#f8d785)",
+                WebkitBackgroundClip: "text",
+                color: "transparent",
+              }}
+            >
+              THE TORCH
+            </div>
+            <div style={{ letterSpacing: "0.35em", fontSize: 30, margin: "26px 0 18px", opacity: 0.85 }}>STARTING IN</div>
+            <Countdown target={start} size={2.4} />
+          </div>
+        </Html>
+      </group>
+    );
   const videoH = WALL_H - stripH;
   const videoW = Math.round((videoH * 16) / 9);
   return (
@@ -520,6 +573,35 @@ const rnd = (i: number) => {
 };
 
 /**
+ * The way in to a seat from the Main Hall's doors (compound coordinates): just inside the doors,
+ * along the cross aisle to the nearest aisle, down it, along the row, into the seat.
+ */
+export function seatPath(seat: FreeSeat): [number, number][] {
+  const near = SEATS.aisles.reduce((a, b) => (Math.abs(b - seat.ax) < Math.abs(a - seat.ax) ? b : a));
+  const aisle = near + (rnd(seat.row * 31 + seat.col) - 0.5) * 0.6;
+  const cross = SEATS.cross + (rnd(seat.col + 0.5) - 0.5) * 0.8;
+  return (
+    [
+      [AUD_DOOR.x + LOBBY + 0.8, AUD_DOOR.z + (rnd(seat.col) - 0.5) * 1.2],
+      [aisle, cross],
+      [aisle, seat.az - 0.47],
+      [seat.ax, seat.az - 0.47],
+      [seat.ax, seat.az],
+    ] as [number, number][]
+  ).map(([x, z]) => audToLocal(x, z));
+}
+
+/** Someone seated who joins the crowd (the hall's main screen hands its arrivals over, once sat). */
+export const hallCrowd = {
+  add: (a: Agent) => void a,
+  /**
+   * The hall full: a seat from someone in the crowd (who goes), for someone checked in at the door;
+   * null when there's none left.
+   */
+  free: (): FreeSeat | null => null,
+};
+
+/**
  * Everyone else, all of them real people and all moving: walking up both streets and in through
  * the gates, down the yard to the side entrances, and seated in the hall and gallery. The few
  * nearest you show their names.
@@ -597,12 +679,15 @@ function HallCuller() {
 function VenueCrowd({
   world,
   where,
+  display,
 }: {
   world: LagosWorld;
   where: () => THREE.Vector3;
+  /** The hall's main screen: the hall starts empty, and only those checked in at the door fill it. */
+  display: boolean;
 }) {
   const agents = useRef<Agent[]>([]);
-  const { walkers, seated, roamers, queues, free, doorPath } = useMemo(() => {
+  const { walkers, seated, roamers, queues, free, doorPath, makeWay } = useMemo(() => {
     const walkers: Walker[] = [];
     const yard = yardPaths();
     streetPaths(world).forEach((st, k) =>
@@ -627,6 +712,8 @@ function VenueCrowd({
     );
     const seated: Agent[] = [];
     const free: FreeSeat[] = [];
+    /** The hall's main screen: crowd sitting in floor seats, who make way for real arrivals once it's full. */
+    const makeWay: { seat: FreeSeat; agent: Agent }[] = [];
     const freeSeat = (ax: number, az: number, col: number, row: number) => {
       const [x, z] = audToLocal(ax, az);
       free.push({ ax, az, x, z, col, row, taken: false });
@@ -656,6 +743,18 @@ function VenueCrowd({
         Math.abs(p.z - PLAYER_SEAT_AUD.z) < 0.01
       ) {
         freeSeat(p.x, p.z, p.col, p.row);
+        continue;
+      }
+      if (display) {
+        // the hall's main screen: a full, lively hall from the start, torches up, about half the
+        // floor kept free for those checked in at the door (and the crowd makes way once that's full)
+        if (p.y > 0) {
+          if (rnd(k) < 0.62 * CROWD_DENSITY) sit(p.x, p.z, p.y - FOOT_Y);
+        } else if (rnd(k) < 0.5) {
+          sit(p.x, p.z);
+          const [x, z] = audToLocal(p.x, p.z);
+          makeWay.push({ seat: { ax: p.x, az: p.z, x, z, col: p.col, row: p.row, taken: true }, agent: seated[seated.length - 1] });
+        } else freeSeat(p.x, p.z, p.col, p.row);
         continue;
       }
       if (p.y > 0) {
@@ -709,8 +808,9 @@ function VenueCrowd({
       queues: new BoothQueues(),
       free,
       doorPath: yard[0],
+      makeWay,
     };
-  }, [world]);
+  }, [world, display]);
   /** People who came in through the main doors, walking to a free seat (then sitting in it). */
   const arrivers = useRef<
     (Agent & {
@@ -728,7 +828,15 @@ function VenueCrowd({
     arrivers.current = [];
     all.current = [...walkers, ...roamers, ...queues.agents, ...seated];
     agents.current = all.current;
-  }, [walkers, seated, roamers, queues]);
+    hallCrowd.add = (a) => void all.current.push(a);
+    hallCrowd.free = () => {
+      const m = makeWay.splice(Math.floor(Math.random() * makeWay.length), 1)[0];
+      if (!m) return null;
+      const i = all.current.indexOf(m.agent);
+      if (i >= 0) all.current.splice(i, 1);
+      return m.seat;
+    };
+  }, [walkers, seated, roamers, queues, makeWay]);
   /** Would someone going to seat f, in from its nearest aisle along the row, pass yours? */
   const passesYou = (f: FreeSeat) => {
     const m = seats.mine ?? seats.near;
@@ -737,6 +845,8 @@ function VenueCrowd({
     return (m.ax - aisle) * (f.ax - aisle) > 0 && Math.abs(m.ax - aisle) < Math.abs(f.ax - aisle);
   };
   const arrive = (p: Agent) => {
+    // (on the hall's main screen, the seats are for those checked in at the door)
+    if (display) return;
     // the next empty seat that isn't yours or the one you're about to sit in, nor past yours along
     // its row (nobody squeezes past you, through your knees)
     const seat = free.find(
@@ -744,24 +854,10 @@ function VenueCrowd({
     );
     if (!seat) return;
     seat.taken = true;
-    // in at the doors, along the cross aisle to the nearest aisle, down it, along the row
-    const near = SEATS.aisles.reduce((a, b) =>
-      Math.abs(b - seat.ax) < Math.abs(a - seat.ax) ? b : a,
-    );
-    const aisle = near + (rnd(seat.row * 31 + seat.col) - 0.5) * 0.6;
-    const cross = SEATS.cross + (rnd(seat.col + 0.5) - 0.5) * 0.8;
     const a = {
       ...p,
       anim: "walk" as const,
-      path: (
-        [
-          [AUD_DOOR.x + LOBBY + 0.8, AUD_DOOR.z + (rnd(seat.col) - 0.5) * 1.2],
-          [aisle, cross],
-          [aisle, seat.az - 0.47],
-          [seat.ax, seat.az - 0.47],
-          [seat.ax, seat.az],
-        ] as [number, number][]
-      ).map(([x, z]) => audToLocal(x, z)),
+      path: seatPath(seat),
       seg: 0,
       lx: MAIN_DOOR.x,
       lz: MAIN_DOOR.z - 0.3,
@@ -1105,6 +1201,7 @@ const atDoor = () => ({ x: MAIN_DOOR.x, z: MAIN_DOOR.z + 4.5, heading: Math.PI, 
 
 export function Venue({ world }: { world: LagosWorld }) {
   const player = useGame((s) => s.player);
+  const display = useGame((s) => s.display);
   // the breakout table's usher is only there once you're in the compound
   const area = useGame((s) => s.zone);
   const registered = useGame((s) => !!s.registered);
@@ -1113,7 +1210,14 @@ export function Venue({ world }: { world: LagosWorld }) {
   const me = useRef<THREE.Group>(null);
   // spawn outside the main gate (?spawn=hall starts inside the hall, for testing)
   const state = useRef(
-    typeof window !== "undefined" &&
+    useGame.getState().display
+      ? // the hall's main screen: you aren't there (kept out of everyone's way, at the front corner
+        // of the stage), only the camera is
+        (() => {
+          const [x, z] = audToLocal(AUD.x1 - 1.2, AUD.z0 + 1.2);
+          return { x, z, heading: TO_SCREEN, moving: false };
+        })()
+      : typeof window !== "undefined" &&
       new URLSearchParams(window.location.search).get("spawn") === "hall"
       ? (() => {
           const [x, z] = audToLocal(AUD_DOOR.x + LOBBY + 2, AUD_DOOR.z);
@@ -1304,9 +1408,42 @@ export function Venue({ world }: { world: LagosWorld }) {
     camLook.current.copy(compound.localToWorld(new THREE.Vector3(d.x, 1.6, d.z - 6)));
   }, [toDoor, compound]);
 
-  useFrame((_, rawDt) => {
+  useFrame((frame, rawDt) => {
     const dt = Math.min(rawDt, 0.05);
     const s = state.current;
+    if (useGame.getState().display) {
+      // the hall's main screen: a drone at the back of the hall (just in front of the back
+      // gallery), gliding slowly from side to side, low enough to see under the side gallery to the
+      // Main Hall's doors. Whichever way it goes, it looks between the doors, where everyone comes
+      // in with their name over them, and the stage with its countdown: the full hall in between.
+      if (useGame.getState().zone !== "hall") set({ zone: "hall" });
+      const t = frame.clock.elapsedTime;
+      const cam = camera as THREE.PerspectiveCamera;
+      if (cam.fov !== 52) {
+        cam.fov = 52;
+        cam.updateProjectionMatrix();
+      }
+      const k = 1 - Math.exp(-dt * 0.8);
+      const sweep = Math.sin((t / 120) * Math.PI * 2);
+      const [px, pz] = audToLocal(9 + sweep * 7, AUD.z1 - GALLERY.depth - 1);
+      // (between the doors and the stage: both well inside the picture)
+      const [lx, lz] = audToLocal(AUD_DOOR.x * 0.4, AUD_DOOR.z * 0.4 + (SEATS.z0 - 4) * 0.6);
+      const pos = new THREE.Vector3(px, 5.6, pz);
+      const look = new THREE.Vector3(lx, 1.2, lz);
+      // inside the walls
+      pos.x = THREE.MathUtils.clamp(pos.x, HALL.x0 + 0.8, HALL.x1 - 0.8);
+      pos.z = THREE.MathUtils.clamp(pos.z, HALL.z0 + 0.8, HALL.z1 - 1.4);
+      compound.localToWorld(pos);
+      compound.localToWorld(look);
+      const first = arrival.current < 0.1;
+      camPos.current.lerp(pos, first ? 1 : k);
+      camLook.current.lerp(look, first ? 1 : k);
+      arrival.current += dt;
+      camera.position.copy(camPos.current);
+      camera.lookAt(camLook.current);
+      if (me.current) me.current.position.set(s.x, FOOT_Y, s.z);
+      return;
+    }
     if (seated) {
       // sitting down: in the seat you're next to (or the one kept for you, a few rows from the front)
       if (!seats.mine) {
@@ -1587,7 +1724,7 @@ export function Venue({ world }: { world: LagosWorld }) {
   }, [compound]);
   return (
     <>
-      <VenueCrowd world={world} where={where} />
+      <VenueCrowd world={world} where={where} display={display} />
       {area !== "street" && (
         <group position={[COMPOUND.center[0], 0, COMPOUND.center[1]]} rotation-y={COMPOUND.rotation}>
           <BreakoutDesk you={you} />
@@ -1598,7 +1735,8 @@ export function Venue({ world }: { world: LagosWorld }) {
         position={[COMPOUND.center[0], 0, COMPOUND.center[1]]}
         rotation-y={COMPOUND.rotation}
       >
-        <group ref={me}>
+        {display && <HallLive />}
+        <group ref={me} visible={!display}>
           <Suspense fallback={null}>
             <Character
               avatarId={player.avatarId}

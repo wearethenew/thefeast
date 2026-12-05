@@ -1,10 +1,8 @@
 import { after } from "next/server";
 import { timingSafeEqual } from "node:crypto";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
-import path from "node:path";
-import { getStore } from "@netlify/blobs";
 import { BOTTOMS, GENDERS, TOPS, readTicket } from "@/game/data/checkin";
-import { DAYS, daysPass, pickedDays } from "@/server/days";
+import { daysPass, pickedDays } from "@/server/days";
+import { addToFeed, getDone, setDone, today, type Done } from "@/server/checkins";
 import { rowsOf, save } from "@/server/storage";
 import { bad, clean } from "@/server/validate";
 
@@ -27,13 +25,6 @@ function pinOk(req: Request) {
   return got.length === w.length && timingSafeEqual(got, w);
 }
 
-/** Today in Lagos: the Feast day (fri, sat, sun) or, on other days (trying it out), the date. */
-function today() {
-  const date = new Intl.DateTimeFormat("en-CA", { timeZone: "Africa/Lagos" }).format(new Date());
-  const i = ["2026-12-11", "2026-12-12", "2026-12-13"].indexOf(date);
-  return i >= 0 ? { id: DAYS[i].id, label: DAYS[i].date, feast: true } : { id: date, label: date, feast: false };
-}
-
 // Registrations, kept for a short while: every scan reading the whole sheet would run into
 // Google's limit at the door rush. A ticket not found reads the sheet again (someone who just
 // registered), at most every 15 seconds.
@@ -49,37 +40,6 @@ async function registrations(fresh = false) {
 async function findTicket(ticket: string) {
   const find = (rows: Reg[]) => [...rows].reverse().find((r) => String(r.ticket_id ?? "").trim().toUpperCase() === ticket);
   return find(await registrations()) ?? find(await registrations(true)) ?? null;
-}
-
-// Who's checked in today: Netlify Blobs on Netlify, a file in local development.
-type Done = { at: string; gender: string; top: string; bottom: string; station: string };
-function blobs() {
-  try {
-    return getStore({ name: "checkins", consistency: "strong" });
-  } catch {
-    return null;
-  }
-}
-const localFile = path.join(process.cwd(), ".data", "checkins-state.json");
-async function readLocal(): Promise<Record<string, Done>> {
-  try {
-    return JSON.parse(await readFile(localFile, "utf8"));
-  } catch {
-    return {};
-  }
-}
-async function getDone(key: string): Promise<Done | null> {
-  const store = blobs();
-  if (store) return ((await store.get(key, { type: "json" })) as Done | null) ?? null;
-  return (await readLocal())[key] ?? null;
-}
-async function setDone(key: string, v: Done) {
-  const store = blobs();
-  if (store) return void (await store.setJSON(key, v));
-  const all = await readLocal();
-  all[key] = v;
-  await mkdir(path.dirname(localFile), { recursive: true });
-  await writeFile(localFile, JSON.stringify(all));
 }
 
 function person(r: Reg) {
@@ -156,6 +116,8 @@ export async function POST(req: Request) {
     station: clean(body.station, 30),
   };
   await setDone(key, done);
+  // the main screen in the hall (/hall): first name and look only
+  await addToFeed(day.id, { at: done.at, name: p.firstName, gender: done.gender, top: done.top, bottom: done.bottom }).catch((e) => console.error("[checkin] feed", e));
   after(() =>
     save("checkins", {
       day: day.id,

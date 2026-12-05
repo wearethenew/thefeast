@@ -113,6 +113,11 @@ type GameState = {
   ready: boolean;
   /** Where you are at the Fusion Centre: things out of sight there aren't drawn. */
   zone: "street" | "yard" | "hall";
+  /**
+   * The hall's main screen (/hall): no you, no controls, a fixed camera on the Main Hall's doors,
+   * and the people checked in at the door walking in and taking their seats (see HallLive).
+   */
+  display: boolean;
   /** The drone shot on screen during the procession (for captions). */
   procShot: { id: string; title: string; sub: string } | null;
   tele: Telemetry;
@@ -158,6 +163,7 @@ export const useGame = create<GameState>((set, get) => ({
   pass: null,
   procShot: null,
   zone: "street",
+  display: false,
   warm: false,
   waitingCrowd: false,
   ready: false,

@@ -23,6 +23,7 @@ const LOADING = "Bringing great joy to the city…";
  * graphics memory and drawing every frame.
  */
 const LITE = Q.lite;
+import { HallScreen } from "./ui/HallScreen";
 import { useGame } from "./store";
 import { Q } from "./quality";
 import { TitleUI } from "./ui/TitleUI";
@@ -64,7 +65,7 @@ function LoaderCard({ progress, label }: { progress: number; label: string }) {
       </div>
       <div className="mt-3 text-xs text-white/50">{label}</div>
       {/* while it loads: can't wait? register now (its own light page); registered already, a breakout session */}
-      <div className="pointer-events-auto mt-10 flex flex-col items-center gap-3 text-center">
+      <div className={`pointer-events-auto mt-10 flex flex-col items-center gap-3 text-center ${useGame.getState().display ? "hidden" : ""}`}>
         <div className="text-[13px] text-white/75">Can&apos;t wait?</div>
         <a href="/register" className="btn-gold px-7 py-3 text-[14px]">
           Register now 🔥
@@ -198,8 +199,16 @@ function Overlay() {
   }
 }
 
-export default function Game() {
+export default function Game({ display = false }: { /** The hall's main screen (/hall). */ display?: boolean } = {}) {
   const [lost, setLost] = useState(false);
+  // the hall's main screen: straight into the Main Hall, before anything is drawn
+  const [shown] = useState(() => {
+    if (display) {
+      useGame.getState().set({ display: true });
+      useGame.getState().debugJump("venue");
+    }
+    return true;
+  });
   const lab = typeof window !== "undefined" && new URLSearchParams(window.location.search).has("lab");
   // pinching (trackpad, ctrl+scroll, two fingers, Safari's gestures) zooms the 3D camera, never the
   // page: the labels and buttons on screen stay put
@@ -274,16 +283,17 @@ export default function Game() {
           )}
         </Suspense>
       </Canvas>
-      {!lab && (
+      {!lab && shown && !display && (
         // above in-scene HTML (the LED wall), below the loader
         <div className="pointer-events-none fixed inset-0 z-10">
           <Overlay />
         </div>
       )}
-      {!lab && <PhonePanel />}
-      {!lab && <PickAvatar />}
+      {display && <HallScreen />}
+      {!lab && !display && <PhonePanel />}
+      {!lab && !display && <PickAvatar />}
       {/* the soundtrack (unseen: its picture and buttons are on the road billboard) */}
-      {!lab && <SongPlayer />}
+      {!lab && !display && <SongPlayer />}
       <Loader />
       {lost && (
         <div className="fixed inset-0 z-[60] flex flex-col items-center justify-center gap-4 bg-royal-deep/95 p-6 text-center">

@@ -59,6 +59,8 @@ export type CharacterProps = Omit<ThreeElements["group"], "ref"> & {
   timeScale?: number;
   /** The crowd's lighter copy of the person (textures one size down). */
   lite?: boolean;
+  /** Called once the avatar's rig exists (e.g. to recolour their clothes). */
+  onDressed?: (rig: Rig) => void;
 };
 
 const FINGER_CHAINS = [
@@ -144,7 +146,7 @@ function gripHand(r: Rig, hand: THREE.Bone, axis: THREE.Vector3, across: THREE.V
 }
 
 export const Character = forwardRef<AvatarHandle, CharacterProps>(function Character(
-  { avatarId, robeId = "royal", robe: wearRobe = true, skin, hoodUp = false, anim = "idle", torch = "lit", raiseTorch = false, torchLight = true, torchShadows = false, timeScale, clipboard = false, lite = false, ...group },
+  { avatarId, robeId = "royal", robe: wearRobe = true, skin, hoodUp = false, anim = "idle", torch = "lit", raiseTorch = false, torchLight = true, torchShadows = false, timeScale, clipboard = false, lite = false, onDressed, ...group },
   ref,
 ) {
   const robe = ROBES.find((r) => r.id === robeId) ?? ROBES[0];
@@ -156,8 +158,11 @@ export const Character = forwardRef<AvatarHandle, CharacterProps>(function Chara
   const raise = useRef(0);
   const torchInit = useRef(false);
 
+  const dressed = useRef(onDressed);
+  dressed.current = onDressed;
   const onRig = useCallback((r: Rig) => {
     rig.current = r;
+    dressed.current?.(r);
     if (process.env.NODE_ENV !== "production") ((window as unknown as { __rigs?: Rig[] }).__rigs ??= []).push(r);
     setReady(true);
   }, []);

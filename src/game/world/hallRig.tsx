@@ -135,9 +135,12 @@ export function Chairs({ positions }: { positions: THREE.Matrix4[] }) {
   );
 }
 
+/** How strong the beams are (the hall's main screen turns them down, so people show through). */
+export const BEAM_LEVEL = { value: 1 };
+
 const beamMaterial = (color: string) =>
   new THREE.ShaderMaterial({
-    uniforms: { uColor: { value: new THREE.Color(color) } },
+    uniforms: { uColor: { value: new THREE.Color(color) }, uLevel: BEAM_LEVEL },
     transparent: true,
     depthWrite: false,
     blending: THREE.AdditiveBlending,
@@ -145,7 +148,7 @@ const beamMaterial = (color: string) =>
     toneMapped: false,
     vertexShader: "varying float vY; varying vec3 vN; varying vec3 vV; void main(){ vY = uv.y; vec4 mv = modelViewMatrix * vec4(position, 1.0); vN = normalize(normalMatrix * normal); vV = normalize(-mv.xyz); gl_Position = projectionMatrix * mv; }",
     fragmentShader:
-      "uniform vec3 uColor; varying float vY; varying vec3 vN; varying vec3 vV; void main(){ float edge = pow(abs(dot(vN, vV)), 1.5); float fade = pow(vY, 1.6); gl_FragColor = vec4(uColor * edge * fade * 0.55, 1.0); }",
+      "uniform vec3 uColor; uniform float uLevel; varying float vY; varying vec3 vN; varying vec3 vV; void main(){ float edge = pow(abs(dot(vN, vV)), 1.5); float fade = pow(vY, 1.6); gl_FragColor = vec4(uColor * edge * fade * 0.55 * uLevel, 1.0); }",
   });
 
 /** A moving head hanging from the truss: yoke, head, glowing lens and a sweeping beam of light. */
