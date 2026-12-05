@@ -56,7 +56,7 @@ async function leads() {
 }
 async function findTicket(ticket: string) {
   const find = (rows: Reg[]) => [...rows].reverse().find((r) => String(r.ticket_id ?? "").trim().toUpperCase() === ticket);
-  return find(await registrations()) ?? find(await registrations(true)) ?? null;
+  return find(await inTime(registrations(), 9000)) ?? find(await inTime(registrations(true), 6000)) ?? null;
 }
 const digitsOf = (v: unknown) => String(v ?? "").replace(/\D/g, "").slice(-10);
 /** The registration of someone from the Facebook sign-ups, if they've registered (same email or phone). */
@@ -87,6 +87,15 @@ function person(r: Reg) {
 type Person = ReturnType<typeof person>;
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+/** Never left waiting at the door: past `ms`, a clear "try again" instead. */
+function inTime<T>(work: Promise<T>, ms: number): Promise<T> {
+  return Promise.race([
+    work,
+    sleep(ms).then(() => {
+      throw Object.assign(new Error("The connection is slow right now. Try again."), { slow: true });
+    }),
+  ]);
+}
 const pick = <T extends { id: string }>(list: readonly T[], v: unknown) => list.find((x) => x.id === v)?.id ?? "";
 
 /** Checks `p` in for today (once), for the main screen and the sheet too. */
@@ -180,11 +189,25 @@ export async function POST(req: Request) {
     await sleep(600);
     return bad("Wrong PIN", 401);
   }
+  try {
+    return await handle(req);
+  } catch (e) {
+    if ((e as { slow?: boolean }).slow) return bad((e as Error).message, 504);
+    console.error("[checkin]", e);
+    return bad("Something went wrong. Try again.", 500);
+  }
+}
+
+async function handle(req: Request) {
   const body = await req.json().catch(() => null);
   if (!body) return bad("Invalid request");
   const action = String(body.action ?? "");
   const day = today();
-  if (action === "ping") return Response.json({ ok: true, today: day });
+  if (action === "ping") {
+    // (the list read now, while the registrar gets ready: the first scan is quick)
+    after(() => registrations().catch(() => {}));
+    return Response.json({ ok: true, today: day });
+  }
 
   if (action === "search") {
     const q = clean(body.q, 60).toLowerCase();
@@ -244,7 +267,7 @@ export async function POST(req: Request) {
 
   if (action === "lookup") {
     const validToday = !day.feast ? null : p.attendance === "onsite" && (p.anyDay || p.days.includes(day.id));
-    return Response.json({ ok: true, today: day, person: p, validToday, checkedIn: await getDone(`${day.id}/${ticket}`) });
+    return Response.json({ ok: true, today: day, person: p, validToday, checkedIn: await inTime(getDone(`${day.id}/${ticket}`), 5000) });
   }
 
   if (action !== "checkin") return bad("Invalid request");

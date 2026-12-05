@@ -21,7 +21,15 @@ const PIN_KEY = "feast-checkin-pin";
 const STATION_KEY = "feast-checkin-station";
 
 async function call<T>(pin: string, body: unknown): Promise<T> {
-  const res = await fetch("/api/checkin", { method: "POST", headers: { "Content-Type": "application/json", "x-checkin-pin": pin }, body: JSON.stringify(body) });
+  // never stuck waiting: past 15 seconds, say so
+  const res = await fetch("/api/checkin", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "x-checkin-pin": pin },
+    body: JSON.stringify(body),
+    signal: AbortSignal.timeout(15_000),
+  }).catch((e: Error) => {
+    throw new Error(e.name === "TimeoutError" ? "That took too long. Check the internet connection and try again." : "No internet connection. Try again.");
+  });
   const data = await res.json().catch(() => ({ ok: false, error: "No connection. Try again." }));
   if (!res.ok || !data.ok) throw Object.assign(new Error(data.error || "Something went wrong"), { status: res.status });
   return data as T;
@@ -99,7 +107,19 @@ function Desk({ pin, onLock }: { pin: string; onLock: () => void }) {
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
   const [count, setCount] = useState(0);
-  const scanning = !look && !welcome && !busy;
+  /** What the camera's square says: looking, checking a ticket, or why it didn't work. */
+  const [scan, setScan] = useState<ScanState>({ kind: "looking" });
+  const scanning = !look && !welcome && scan.kind === "looking";
+  // the guest list read on the server as the desk opens: the first scan is quick
+  useEffect(() => {
+    call(pin, { action: "ping" }).catch(() => {});
+  }, [pin]);
+  // a ticket not found (or not a ticket): shown a moment, then back to looking
+  useEffect(() => {
+    if (scan.kind !== "bad") return;
+    const t = setTimeout(() => setScan({ kind: "looking" }), 3500);
+    return () => clearTimeout(t);
+  }, [scan]);
 
   const fail = useCallback(
     (x: unknown) => {
@@ -114,17 +134,20 @@ function Desk({ pin, onLock }: { pin: string; onLock: () => void }) {
   const open = useCallback(
     async (ticket: string) => {
       setErr("");
-      setBusy(true);
+      setScan({ kind: "checking", ticket });
       try {
         const l = await call<Look>(pin, { action: "lookup", ticket });
         beep(true);
+        setScan({ kind: "looking" });
         setLook(l);
       } catch (x) {
-        fail(x);
+        const e = x as Error & { status?: number };
+        if (e.status === 401) return onLock();
+        beep(false);
+        setScan({ kind: "bad", ticket, title: e.status === 404 ? "Ticket not found" : "Couldn't check", text: e.status === 404 ? "No one registered with this ticket. Search by their name or phone below." : e.message });
       }
-      setBusy(false);
     },
-    [pin, fail],
+    [pin, onLock],
   );
 
   const onCode = useCallback(
@@ -132,7 +155,7 @@ function Desk({ pin, onLock }: { pin: string; onLock: () => void }) {
       const t = readTicket(text);
       if (!t) {
         beep(false);
-        setErr("That QR code isn't a Feast ticket");
+        setScan({ kind: "bad", title: "Not a Feast ticket", text: "This QR code isn't from a Feast 2026 pass. Ask for their ticket ID or search by name." });
         return;
       }
       open(t);
@@ -205,9 +228,9 @@ function Desk({ pin, onLock }: { pin: string; onLock: () => void }) {
           <Card look={look} busy={busy} onCheckIn={checkIn} onClose={() => (setLook(null), setErr(""))} />
         ) : (
           <>
-            <Scanner active={scanning} onCode={onCode} />
-            {busy && <p className="mt-3 text-center text-white/75">Looking up…</p>}
+            <Scanner active={scanning} state={scan} onCode={onCode} onDismiss={() => setScan({ kind: "looking" })} />
             {err && <p className="mt-3 rounded-lg bg-red-500/15 px-3 py-2 text-center text-[14px] text-red-200">{err}</p>}
+            <TicketEntry disabled={scan.kind === "checking"} onTicket={open} />
             <Search pin={pin} onPick={(r) => (r.lead ? (setErr(""), setLook({ person: r, validToday: null, checkedIn: null })) : open(r.ticket))} onError={fail} />
           </>
         )}
@@ -217,14 +240,44 @@ function Desk({ pin, onLock }: { pin: string; onLock: () => void }) {
   );
 }
 
-/** The camera, reading QR codes while `active`. */
-function Scanner({ active, onCode }: { active: boolean; onCode: (text: string) => void }) {
+type ScanState = { kind: "looking" } | { kind: "checking"; ticket: string } | { kind: "bad"; title: string; text: string; ticket?: string };
+
+/** Scans a second: how often the camera's picture is read for a QR code. */
+const SCAN_EVERY = 90;
+/** Read the same way this many times in a row, held steady: it's locked. */
+const STEADY = 3;
+
+const Spinner = ({ size = 44 }: { size?: number }) => (
+  <span className="inline-block animate-spin rounded-full border-[4px] border-white/25 border-t-gold" style={{ width: size, height: size }} />
+);
+
+/**
+ * The camera, reading QR codes while `active`. Like a phone camera: a box follows the code it
+ * sees, and once it's held steady a moment the box locks (green, a beep) and the picture holds
+ * while the ticket's checked: a spinner, then who it is, or why not.
+ */
+function Scanner({ active, state, onCode, onDismiss }: { active: boolean; state: ScanState; onCode: (text: string) => void; onDismiss: () => void }) {
   const video = useRef<HTMLVideoElement>(null);
+  const frame = useRef<HTMLDivElement>(null);
+  const box = useRef<SVGPolygonElement>(null);
+  const svg = useRef<SVGSVGElement>(null);
   const [facing, setFacing] = useState<"environment" | "user">("environment");
   const [camErr, setCamErr] = useState("");
-  const live = useRef({ active, onCode, last: "", lastAt: 0 });
+  const [seen, setSeen] = useState(false);
+  const live = useRef({ active, onCode, facing, last: "", done: "", same: 0, seenAt: 0, cx: 0, cy: 0 });
   live.current.active = active;
   live.current.onCode = onCode;
+  live.current.facing = facing;
+
+  // the picture holds while a ticket is checked (or why it didn't work shows), and moves again after
+  useEffect(() => {
+    const v = video.current;
+    if (!v) return;
+    if (active) {
+      v.play().catch(() => {});
+      live.current.same = 0;
+    } else v.pause();
+  }, [active]);
 
   useEffect(() => {
     let stream: MediaStream | null = null;
@@ -233,25 +286,65 @@ function Scanner({ active, onCode }: { active: boolean; onCode: (text: string) =
     const canvas = document.createElement("canvas");
     const ctx = canvas.getContext("2d", { willReadFrequently: true });
     let next = 0;
+    const hide = () => {
+      if (box.current) box.current.setAttribute("points", "");
+      setSeen(false);
+    };
     const tick = (t: number) => {
       raf = requestAnimationFrame(tick);
+      const L = live.current;
       const v = video.current;
-      if (!v || !ctx || v.readyState < 2 || t < next || !live.current.active) return;
-      next = t + 150;
-      const w = Math.min(640, v.videoWidth);
+      const f = frame.current;
+      if (!v || !f || !ctx || v.readyState < 2 || t < next || !L.active) return;
+      next = t + SCAN_EVERY;
+      const w = Math.min(720, v.videoWidth);
       const h = Math.round((v.videoHeight / v.videoWidth) * w);
       if (!w || !h) return;
       canvas.width = w;
       canvas.height = h;
       ctx.drawImage(v, 0, 0, w, h);
-      const code = jsQR(ctx.getImageData(0, 0, w, h).data, w, h, { inversionAttempts: "dontInvert" });
-      if (!code?.data) return;
-      // the same code held in front of the camera counts once (until 4 seconds have passed)
+      const code = jsQR(ctx.getImageData(0, 0, w, h).data, w, h, { inversionAttempts: "attemptBoth" });
       const now = Date.now();
-      if (code.data === live.current.last && now - live.current.lastAt < 4000) return;
-      live.current.last = code.data;
-      live.current.lastAt = now;
-      live.current.onCode(code.data);
+      if (!code?.data) {
+        // (a frame or two missed while it's held up doesn't count)
+        if (now - L.seenAt > 350) {
+          L.same = 0;
+          hide();
+        }
+        // (taken away from the camera: it may be read again)
+        if (now - L.seenAt > 1200) L.done = "";
+        return;
+      }
+      // the box round the code, on the picture as it's shown (cropped to fill, mirrored for the front camera)
+      const cw = f.clientWidth, ch = f.clientHeight;
+      const k = Math.max(cw / v.videoWidth, ch / v.videoHeight);
+      const ox = (cw - v.videoWidth * k) / 2, oy = (ch - v.videoHeight * k) / 2;
+      const s = v.videoWidth / w;
+      const at = (p: { x: number; y: number }) => {
+        let x = p.x * s * k + ox;
+        if (L.facing === "user") x = cw - x;
+        return [x, p.y * s * k + oy];
+      };
+      const l = code.location;
+      const pts = [l.topLeftCorner, l.topRightCorner, l.bottomRightCorner, l.bottomLeftCorner].map(at);
+      svg.current?.setAttribute("viewBox", `0 0 ${cw} ${ch}`);
+      box.current?.setAttribute("points", pts.map((p) => p.join(",")).join(" "));
+      setSeen(true);
+      // held steady: the same code, hardly moved, a few reads in a row
+      const cx = pts.reduce((a, p) => a + p[0], 0) / 4, cy = pts.reduce((a, p) => a + p[1], 0) / 4;
+      const still = Math.hypot(cx - L.cx, cy - L.cy) < cw * 0.06;
+      L.same = code.data === L.last && still && now - L.seenAt < 400 ? L.same + 1 : 1;
+      L.cx = cx;
+      L.cy = cy;
+      L.seenAt = now;
+      L.last = code.data;
+      // (a code just looked up and still in front of the camera isn't looked up again until it's
+      // been taken away: no "not found" over and over)
+      if (L.same >= STEADY && code.data !== L.done) {
+        L.done = code.data;
+        L.same = 0;
+        L.onCode(code.data);
+      }
     };
     (async () => {
       try {
@@ -264,7 +357,7 @@ function Scanner({ active, onCode }: { active: boolean; onCode: (text: string) =
         }
         raf = requestAnimationFrame(tick);
       } catch {
-        setCamErr("The camera isn't available. Allow camera access for this site, or search by name below.");
+        setCamErr("The camera isn't available. Allow camera access for this site, or type their ticket ID below.");
       }
     })();
     return () => {
@@ -274,25 +367,103 @@ function Scanner({ active, onCode }: { active: boolean; onCode: (text: string) =
     };
   }, [facing]);
 
+  const tone = state.kind === "checking" ? "#22c55e" : state.kind === "bad" ? "#ef4444" : "#f2b544";
   return (
     <div>
-      <div className="relative aspect-[4/3] w-full overflow-hidden rounded-2xl border border-white/15 bg-black">
+      <div ref={frame} className="relative aspect-[4/3] w-full overflow-hidden rounded-2xl border border-white/15 bg-black">
         <video ref={video} className={`h-full w-full object-cover ${facing === "user" ? "-scale-x-100" : ""}`} muted playsInline />
-        <div className="pointer-events-none absolute inset-[18%] rounded-xl border-2 border-gold/80" />
-        <div className="absolute inset-x-0 bottom-2 text-center text-[13px] font-semibold text-white drop-shadow">{active ? "Hold the QR code inside the square" : "…"}</div>
-        <button
-          className="absolute right-2 top-2 rounded-full bg-black/60 px-3 py-1.5 text-[12px] text-white"
-          onClick={() => setFacing((f) => (f === "environment" ? "user" : "environment"))}
-        >
-          ⟲ Switch camera
-        </button>
+        {/* where to hold it: the four corners of the square, until a code's seen */}
+        {!seen && state.kind === "looking" && (
+          <div className="pointer-events-none absolute inset-[18%]">
+            {["left-0 top-0 border-l-4 border-t-4 rounded-tl-xl", "right-0 top-0 border-r-4 border-t-4 rounded-tr-xl", "left-0 bottom-0 border-l-4 border-b-4 rounded-bl-xl", "right-0 bottom-0 border-r-4 border-b-4 rounded-br-xl"].map((c) => (
+              <span key={c} className={`absolute h-10 w-10 border-gold/90 ${c}`} />
+            ))}
+          </div>
+        )}
+        {/* the box round the code it sees: gold following it, green locked, red no good */}
+        <svg ref={svg} className="pointer-events-none absolute inset-0 h-full w-full" preserveAspectRatio="none">
+          <polygon ref={box} fill={`${tone}33`} stroke={tone} strokeWidth={5} strokeLinejoin="round" style={{ transition: "stroke 0.15s" }} />
+        </svg>
+        {state.kind === "looking" && (
+          <div className="absolute inset-x-0 bottom-2 text-center text-[14px] font-semibold text-white drop-shadow-[0_1px_4px_rgba(0,0,0,0.9)]">
+            {seen ? "Hold it steady…" : "Point the camera at the QR code on their pass"}
+          </div>
+        )}
+        {state.kind === "checking" && (
+          <div className="absolute inset-0 flex flex-col items-center justify-center bg-black/55 text-center">
+            <Spinner />
+            <div className="mt-3 text-[18px] font-black">Checking ticket…</div>
+            <div className="mt-1 font-mono text-[15px] text-white/85">{state.ticket}</div>
+          </div>
+        )}
+        {state.kind === "bad" && (
+          <div className="absolute inset-0 flex flex-col items-center justify-center bg-red-950/80 p-5 text-center">
+            <div className="flex h-14 w-14 items-center justify-center rounded-full bg-red-500 text-3xl font-black">✕</div>
+            <div className="mt-3 text-[22px] font-black">{state.title}</div>
+            {state.ticket && <div className="mt-0.5 font-mono text-[15px] text-white/85">{state.ticket}</div>}
+            <div className="mt-1.5 max-w-xs text-[14px] text-white/85">{state.text}</div>
+            <button className="mt-4 rounded-full bg-white/15 px-5 py-2 text-[14px] font-semibold" onClick={onDismiss}>
+              Scan again
+            </button>
+          </div>
+        )}
+        {state.kind === "looking" && (
+          <button
+            className="absolute right-2 top-2 rounded-full bg-black/60 px-3 py-1.5 text-[12px] text-white"
+            onClick={() => setFacing((f) => (f === "environment" ? "user" : "environment"))}
+          >
+            ⟲ Switch camera
+          </button>
+        )}
         {camErr && <div className="absolute inset-0 flex items-center justify-center bg-black/80 p-6 text-center text-[14px] text-white/85">{camErr}</div>}
       </div>
     </div>
   );
 }
 
-/** No QR code: find them by name, phone or ticket ID. */
+/** No QR code (or it won't scan): they read out their ticket ID, the registrar types it. */
+function TicketEntry({ disabled, onTicket }: { disabled: boolean; onTicket: (ticket: string) => void }) {
+  const [v, setV] = useState("");
+  // the 8 letters and digits after TF26 (pasted with TF26 or dashes, or in lower case, all fine)
+  const raw = v.toUpperCase().replace(/[^A-Z0-9]/g, "");
+  const chars = (raw.length > 8 && raw.startsWith("TF26") ? raw.slice(4) : raw).slice(0, 8);
+  const shown = chars.length > 4 ? `${chars.slice(0, 4)}-${chars.slice(4)}` : chars;
+  const done = chars.length === 8;
+  return (
+    <form
+      className="mt-5"
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (!done || disabled) return;
+        onTicket(`TF26-${chars.slice(0, 4)}-${chars.slice(4)}`);
+        setV("");
+      }}
+    >
+      <div className="mb-1.5 text-[13px] text-white/70">No QR code? Type the ticket ID they read out</div>
+      <div className="flex gap-2">
+        <div className="flex h-12 flex-1 items-center rounded-[2px] border border-white/15 bg-white/[0.06] px-3 focus-within:border-gold">
+          <span className="font-mono text-[18px] text-white/50">TF26-</span>
+          <input
+            className="w-full bg-transparent font-mono text-[18px] uppercase tracking-wider outline-none placeholder:text-white/25"
+            placeholder="XXXX-XXXX"
+            value={shown}
+            onChange={(e) => setV(e.target.value)}
+            autoCapitalize="characters"
+            autoComplete="off"
+            autoCorrect="off"
+            spellCheck={false}
+            inputMode="text"
+          />
+        </div>
+        <button className="btn-gold shrink-0 px-5 text-[14px]" disabled={!done || disabled}>
+          Check
+        </button>
+      </div>
+    </form>
+  );
+}
+
+/** No ticket at all: find them by name or phone (a ticket ID typed here works too). */
 function Search({ pin, onPick, onError }: { pin: string; onPick: (person: Person) => void; onError: (e: unknown) => void }) {
   const [q, setQ] = useState("");
   const [results, setResults] = useState<Person[] | null>(null);
@@ -312,7 +483,7 @@ function Search({ pin, onPick, onError }: { pin: string; onPick: (person: Person
   return (
     <div className="mt-5">
       <form onSubmit={go} className="flex gap-2">
-        <input className={field} placeholder="No QR code? Name, phone or ticket ID" value={q} onChange={(e) => (setQ(e.target.value), setResults(null))} />
+        <input className={field} placeholder="Or search by name or phone" value={q} onChange={(e) => (setQ(e.target.value), setResults(null))} />
         <button className="btn-gold shrink-0 px-5 text-[14px]" disabled={busy || q.trim().length < 2}>
           {busy ? "…" : "Find"}
         </button>

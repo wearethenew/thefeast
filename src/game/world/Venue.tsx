@@ -598,6 +598,25 @@ export function seatPath(seat: FreeSeat): [number, number][] {
   ).map(([x, z]) => audToLocal(x, z));
 }
 
+/**
+ * The hall's main screen: where those checked in at the door are (walking in, or sat with their
+ * name showing), in world coordinates. The drone keeps them in the picture too.
+ */
+export const hallWatch = { points: [] as THREE.Vector3[] };
+
+/**
+ * The hall's main screen: where the drone is, and what it looks at, at a point of its glide from
+ * one side of the hall to the other (−1 … 1), in world coordinates.
+ */
+export function displayView(sweep: number) {
+  const [px, pz] = audToLocal(9 + sweep * 7, AUD.z1 - GALLERY.depth - 1);
+  const p = toWorld(THREE.MathUtils.clamp(px, HALL.x0 + 0.8, HALL.x1 - 0.8), THREE.MathUtils.clamp(pz, HALL.z0 + 0.8, HALL.z1 - 1.4));
+  const [dx, dz] = audToLocal(AUD_DOOR.x + LOBBY + 1, AUD_DOOR.z);
+  const [lx, lz] = audToLocal(LED.x, LED.z);
+  const d = toWorld(dx, dz), l = toWorld(lx, lz);
+  return { pos: p.setY(5.6), look: new THREE.Vector3((d.x + l.x) / 2, (1.8 + LED.y) / 2, (d.z + l.z) / 2) };
+}
+
 /** Someone seated who joins the crowd (the hall's main screen hands its arrivals over, once sat). */
 export const hallCrowd = {
   add: (a: Agent) => void a,
@@ -605,7 +624,7 @@ export const hallCrowd = {
    * The hall full: a seat from someone in the crowd (who goes), for someone checked in at the door;
    * null when there's none left.
    */
-  free: (): FreeSeat | null => null,
+  free: (ok?: (f: FreeSeat) => boolean): FreeSeat | null => (void ok, null),
 };
 
 /**
@@ -836,9 +855,11 @@ function VenueCrowd({
     all.current = [...walkers, ...roamers, ...queues.agents, ...seated];
     agents.current = all.current;
     hallCrowd.add = (a) => void all.current.push(a);
-    hallCrowd.free = () => {
-      const m = makeWay.splice(Math.floor(Math.random() * makeWay.length), 1)[0];
-      if (!m) return null;
+    hallCrowd.free = (ok) => {
+      const fit = ok ? makeWay.filter((m) => ok(m.seat)) : makeWay;
+      const pick = fit[Math.floor(Math.random() * fit.length)];
+      if (!pick) return null;
+      const m = makeWay.splice(makeWay.indexOf(pick), 1)[0];
       const i = all.current.indexOf(m.agent);
       if (i >= 0) all.current.splice(i, 1);
       return m.seat;
@@ -1430,11 +1451,7 @@ export function Venue({ world }: { world: LagosWorld }) {
       const k = 1 - Math.exp(-dt * 0.8);
       // (?sweep=-1 … 1 in the address holds the drone still at that point of its glide)
       const sweep = HOLD_SWEEP ?? Math.sin((t / 120) * Math.PI * 2);
-      const [px, pz] = audToLocal(9 + sweep * 7, AUD.z1 - GALLERY.depth - 1);
-      const pos = new THREE.Vector3(px, 5.6, pz);
-      pos.x = THREE.MathUtils.clamp(pos.x, HALL.x0 + 0.8, HALL.x1 - 0.8);
-      pos.z = THREE.MathUtils.clamp(pos.z, HALL.z0 + 0.8, HALL.z1 - 1.4);
-      compound.localToWorld(pos);
+      const { pos, look } = displayView(sweep);
       const at = (ax: number, az: number, y: number) => {
         const [x, z] = audToLocal(ax, az);
         return compound.localToWorld(new THREE.Vector3(x, y, z));
@@ -1447,8 +1464,9 @@ export function Venue({ world }: { world: LagosWorld }) {
         at(door, AUD_DOOR.z, 2.9),
         at(LED.x - 6, LED.z, LED.y + 1.6),
         at(LED.x + 6, LED.z, LED.y - 1.6),
+        // and everyone coming in, all the way to their seat (nobody walks out of the picture)
+        ...hallWatch.points,
       ];
-      const look = at(door, AUD_DOOR.z, 1.8).lerp(at(LED.x, LED.z, LED.y), 0.5);
       const first = arrival.current < 0.1;
       camPos.current.lerp(pos, first ? 1 : k);
       camLook.current.lerp(look, first ? 1 : k);
