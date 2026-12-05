@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { INSTALLATIONS } from "../data/places";
 import { Shell, field, label, post } from "./Shell";
 import { useGame } from "../store";
@@ -102,6 +102,24 @@ export function RegisterPanel({ onClose, standalone = false }: { onClose: () => 
   const [already] = useState(() => useGame.getState().registered);
   const back = useGame((s) => s.torchReturn);
   const [f, setF] = useState({ firstName: "", lastName: "", email: "", phone: "", country: "Nigeria" });
+  // from the "finish your registration" email (signed up on Facebook): ?lead=… fills in what they
+  // gave there, so they only add the rest. The code is taken out of the address once read.
+  const [fromLead, setFromLead] = useState(false);
+  useEffect(() => {
+    const url = new URL(window.location.href);
+    const token = url.searchParams.get("lead");
+    if (!token || already) return;
+    url.searchParams.delete("lead");
+    window.history.replaceState(null, "", url.pathname + url.search + url.hash);
+    fetch(`/api/lead?t=${encodeURIComponent(token)}`)
+      .then((r) => r.json())
+      .then((d: { ok: boolean; firstName?: string; lastName?: string; email?: string; phone?: string }) => {
+        if (!d.ok) return;
+        setF((v) => ({ ...v, firstName: v.firstName || d.firstName || "", lastName: v.lastName || d.lastName || "", email: v.email || d.email || "", phone: v.phone || d.phone || "" }));
+        setFromLead(true);
+      })
+      .catch(() => {});
+  }, [already]);
   const fullName = `${f.firstName.trim()} ${f.lastName.trim()}`.trim();
   const [member, setMember] = useState<boolean | null>(null);
   const [installation, setInstallation] = useState("");
@@ -269,6 +287,11 @@ export function RegisterPanel({ onClose, standalone = false }: { onClose: () => 
               </div>
             ))}
           </div>
+          {fromLead && (
+            <div className="rounded-lg border border-gold/50 bg-gold/10 px-3 py-2.5 text-[14px] text-white/90">
+              🔥 Welcome back, {f.firstName || "friend"}! We&apos;ve filled in what you gave us on Facebook. Check it, add the rest below, and your ticket is yours.
+            </div>
+          )}
           <div className="grid grid-cols-2 gap-2.5">
             <div>
               <label className={label}>First name</label>

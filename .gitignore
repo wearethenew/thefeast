@@ -49,3 +49,6 @@ next-env.d.ts
 
 # netlify
 .netlify
+
+# Facebook lead-form export: personal data, never committed
+/The_Feast_Cleaned_Leads_*.csv
