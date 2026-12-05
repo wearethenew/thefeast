@@ -155,6 +155,13 @@ const PHOTO =
 const inHall = (x: number, z: number) =>
   x > HALL.x0 && x < HALL.x1 && z > HALL.z0 && z < HALL.z1;
 
+/** The hall's main screen: ?sweep=-1 … 1 holds its drone still at that point (none: it glides). */
+const HOLD_SWEEP = (() => {
+  if (typeof window === "undefined") return null;
+  const v = Number(new URLSearchParams(window.location.search).get("sweep"));
+  return new URLSearchParams(window.location.search).has("sweep") && Number.isFinite(v) ? THREE.MathUtils.clamp(v, -1, 1) : null;
+})();
+
 /** Facing the screen, as a heading in the compound. */
 export const TO_SCREEN = Math.PI + AUD_HEADING;
 
@@ -1414,33 +1421,55 @@ export function Venue({ world }: { world: LagosWorld }) {
     if (useGame.getState().display) {
       // the hall's main screen: a drone at the back of the hall (just in front of the back
       // gallery), gliding slowly from side to side, low enough to see under the side gallery to the
-      // Main Hall's doors. Whichever way it goes, it looks between the doors, where everyone comes
-      // in with their name over them, and the stage with its countdown: the full hall in between.
+      // Main Hall's doors. Wherever it is, the doors (everyone coming in, their names over them) and
+      // the big screen over the stage (the countdown) are both in the picture: it looks between
+      // them, and widens its view whenever either would come near the edge. The full hall between.
       if (useGame.getState().zone !== "hall") set({ zone: "hall" });
       const t = frame.clock.elapsedTime;
       const cam = camera as THREE.PerspectiveCamera;
-      if (cam.fov !== 52) {
-        cam.fov = 52;
-        cam.updateProjectionMatrix();
-      }
       const k = 1 - Math.exp(-dt * 0.8);
-      const sweep = Math.sin((t / 120) * Math.PI * 2);
+      // (?sweep=-1 … 1 in the address holds the drone still at that point of its glide)
+      const sweep = HOLD_SWEEP ?? Math.sin((t / 120) * Math.PI * 2);
       const [px, pz] = audToLocal(9 + sweep * 7, AUD.z1 - GALLERY.depth - 1);
-      // (between the doors and the stage: both well inside the picture)
-      const [lx, lz] = audToLocal(AUD_DOOR.x * 0.4, AUD_DOOR.z * 0.4 + (SEATS.z0 - 4) * 0.6);
       const pos = new THREE.Vector3(px, 5.6, pz);
-      const look = new THREE.Vector3(lx, 1.2, lz);
-      // inside the walls
       pos.x = THREE.MathUtils.clamp(pos.x, HALL.x0 + 0.8, HALL.x1 - 0.8);
       pos.z = THREE.MathUtils.clamp(pos.z, HALL.z0 + 0.8, HALL.z1 - 1.4);
       compound.localToWorld(pos);
-      compound.localToWorld(look);
+      const at = (ax: number, az: number, y: number) => {
+        const [x, z] = audToLocal(ax, az);
+        return compound.localToWorld(new THREE.Vector3(x, y, z));
+      };
+      // what must always show: just inside the doors (feet to the names over them), and the big
+      // screen's middle stretch (the countdown)
+      const door = AUD_DOOR.x + LOBBY + 1;
+      const mustSee = [
+        at(door, AUD_DOOR.z, 0.6),
+        at(door, AUD_DOOR.z, 2.9),
+        at(LED.x - 6, LED.z, LED.y + 1.6),
+        at(LED.x + 6, LED.z, LED.y - 1.6),
+      ];
+      const look = at(door, AUD_DOOR.z, 1.8).lerp(at(LED.x, LED.z, LED.y), 0.5);
       const first = arrival.current < 0.1;
       camPos.current.lerp(pos, first ? 1 : k);
       camLook.current.lerp(look, first ? 1 : k);
       arrival.current += dt;
       camera.position.copy(camPos.current);
       camera.lookAt(camLook.current);
+      camera.updateMatrixWorld();
+      // the view just wide enough for all of them, with a margin (never narrower than 48°)
+      let need = 0;
+      const inv = camera.matrixWorldInverse;
+      for (const p of mustSee) {
+        const c = p.clone().applyMatrix4(inv);
+        const depth = Math.max(0.1, -c.z);
+        need = Math.max(need, Math.abs(c.y) / depth, Math.abs(c.x) / depth / cam.aspect);
+      }
+      const want = THREE.MathUtils.clamp(THREE.MathUtils.radToDeg(2 * Math.atan(need / 0.82)), 48, 85);
+      const fov = first ? want : cam.fov + (want - cam.fov) * Math.min(1, dt * 2);
+      if (Math.abs(fov - cam.fov) > 0.01) {
+        cam.fov = fov;
+        cam.updateProjectionMatrix();
+      }
       if (me.current) me.current.position.set(s.x, FOOT_Y, s.z);
       return;
     }
