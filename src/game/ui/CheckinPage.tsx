@@ -13,9 +13,9 @@ import { field, label } from "./Shell";
  * Check in. One check-in per person per day.
  */
 
-type Person = { ticket: string; firstName: string; lastName: string; attendance: string; days: string[]; passDays: string; kids: number; teens: number; phoneEnd?: string };
+type Person = { ticket: string; firstName: string; lastName: string; attendance?: string; days?: string[]; passDays: string; kids?: number; teens?: number; phoneEnd?: string; /** Signed up on Facebook, never registered: their lead code. */ lead?: string };
 type Done = { at: string; gender: string; top: string; bottom: string };
-type Look = { today: { id: string; label: string; feast: boolean }; person: Person; validToday: boolean | null; checkedIn: Done | null; already?: boolean };
+type Look = { today?: { id: string; label: string; feast: boolean }; person: Person; validToday: boolean | null; checkedIn: Done | null; already?: boolean; registeredNow?: boolean };
 
 const PIN_KEY = "feast-checkin-pin";
 const STATION_KEY = "feast-checkin-station";
@@ -95,7 +95,7 @@ function Desk({ pin, onLock }: { pin: string; onLock: () => void }) {
   const [station, setStation] = useState("");
   useEffect(() => setStation(localStorage.getItem(STATION_KEY) ?? ""), []);
   const [look, setLook] = useState<Look | null>(null);
-  const [welcome, setWelcome] = useState<string | null>(null);
+  const [welcome, setWelcome] = useState<{ name: string; ticket?: string } | null>(null);
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
   const [count, setCount] = useState(0);
@@ -145,14 +145,17 @@ function Desk({ pin, onLock }: { pin: string; onLock: () => void }) {
     setBusy(true);
     setErr("");
     try {
-      const l = await call<Look>(pin, { action: "checkin", ticket: look.person.ticket, ...pick, station });
+      // a Facebook sign-up: registered there and then (ticket emailed), and checked in
+      const l = look.person.lead
+        ? await call<Look>(pin, { action: "lead-checkin", lead: look.person.lead, ...pick, station })
+        : await call<Look>(pin, { action: "checkin", ticket: look.person.ticket, ...pick, station });
       if (l.already) {
         setLook(l);
       } else {
         setLook(null);
         setCount((c) => c + 1);
-        setWelcome(look.person.firstName || "friend");
-        setTimeout(() => setWelcome(null), 1800);
+        setWelcome({ name: l.person.firstName || look.person.firstName || "friend", ticket: l.registeredNow ? l.person.ticket : undefined });
+        setTimeout(() => setWelcome(null), l.registeredNow ? 4000 : 1800);
       }
     } catch (x) {
       fail(x);
@@ -190,8 +193,13 @@ function Desk({ pin, onLock }: { pin: string; onLock: () => void }) {
         {welcome ? (
           <div className="flex flex-1 flex-col items-center justify-center rounded-2xl bg-green-600/90 p-8 text-center">
             <div className="text-7xl">✓</div>
-            <div className="mt-3 text-3xl font-black">Welcome, {welcome}!</div>
+            <div className="mt-3 text-3xl font-black">Welcome, {welcome.name}!</div>
             <div className="mt-1 text-white/85">Checked in</div>
+            {welcome.ticket && (
+              <div className="mt-3 text-[15px] text-white/90">
+                Registered now · ticket <span className="font-mono font-bold">{welcome.ticket}</span>, emailed to them
+              </div>
+            )}
           </div>
         ) : look ? (
           <Card look={look} busy={busy} onCheckIn={checkIn} onClose={() => (setLook(null), setErr(""))} />
@@ -200,7 +208,7 @@ function Desk({ pin, onLock }: { pin: string; onLock: () => void }) {
             <Scanner active={scanning} onCode={onCode} />
             {busy && <p className="mt-3 text-center text-white/75">Looking up…</p>}
             {err && <p className="mt-3 rounded-lg bg-red-500/15 px-3 py-2 text-center text-[14px] text-red-200">{err}</p>}
-            <Search pin={pin} onPick={open} onError={fail} />
+            <Search pin={pin} onPick={(r) => (r.lead ? (setErr(""), setLook({ person: r, validToday: null, checkedIn: null })) : open(r.ticket))} onError={fail} />
           </>
         )}
         {look && err && <p className="mt-3 rounded-lg bg-red-500/15 px-3 py-2 text-center text-[14px] text-red-200">{err}</p>}
@@ -285,14 +293,14 @@ function Scanner({ active, onCode }: { active: boolean; onCode: (text: string) =
 }
 
 /** No QR code: find them by name, phone or ticket ID. */
-function Search({ pin, onPick, onError }: { pin: string; onPick: (ticket: string) => void; onError: (e: unknown) => void }) {
+function Search({ pin, onPick, onError }: { pin: string; onPick: (person: Person) => void; onError: (e: unknown) => void }) {
   const [q, setQ] = useState("");
   const [results, setResults] = useState<Person[] | null>(null);
   const [busy, setBusy] = useState(false);
   const go = async (e: React.FormEvent) => {
     e.preventDefault();
     const t = readTicket(q);
-    if (t) return onPick(t);
+    if (t) return onPick({ ticket: t, firstName: "", lastName: "", passDays: "" });
     setBusy(true);
     try {
       setResults((await call<{ results: Person[] }>(pin, { action: "search", q })).results);
@@ -313,7 +321,11 @@ function Search({ pin, onPick, onError }: { pin: string; onPick: (ticket: string
         <div className="mt-2 space-y-1.5">
           {!results.length && <p className="text-[13px] text-white/60">No one found. Check the spelling, or try their phone number.</p>}
           {results.map((r) => (
-            <button key={r.ticket} className="flex w-full items-center justify-between gap-3 rounded-lg border border-white/15 bg-white/[0.04] px-3 py-2.5 text-left hover:border-gold" onClick={() => onPick(r.ticket)}>
+            <button
+              key={r.lead ?? r.ticket}
+              className={`flex w-full items-center justify-between gap-3 rounded-lg border px-3 py-2.5 text-left hover:border-gold ${r.lead ? "border-amber-400/40 bg-amber-400/[0.06]" : "border-white/15 bg-white/[0.04]"}`}
+              onClick={() => onPick(r)}
+            >
               <span>
                 <span className="font-bold">
                   {r.firstName} {r.lastName}
@@ -323,7 +335,11 @@ function Search({ pin, onPick, onError }: { pin: string; onPick: (ticket: string
                   {r.phoneEnd ? ` · phone …${r.phoneEnd}` : ""}
                 </span>
               </span>
-              <span className="font-mono text-[12px] text-white/60">{r.ticket}</span>
+              {r.lead ? (
+                <span className="shrink-0 rounded bg-amber-400/20 px-2 py-0.5 text-[11px] font-bold uppercase tracking-wide text-amber-200">Facebook</span>
+              ) : (
+                <span className="font-mono text-[12px] text-white/60">{r.ticket}</span>
+              )}
             </button>
           ))}
         </div>
@@ -339,9 +355,10 @@ function Card({ look, busy, onCheckIn, onClose }: { look: Look; busy: boolean; o
   const [bottom, setBottom] = useState("");
   const p = look.person;
   const company = [p.kids && `${p.kids} ${p.kids === 1 ? "kid" : "kids"}`, p.teens && `${p.teens} ${p.teens === 1 ? "teen" : "teens"}`].filter(Boolean).join(" & ");
-  const status =
-    look.validToday === true
-      ? { cls: "bg-green-600/20 text-green-200", text: `✓ Pass valid today (${look.today.label})` }
+  const status = p.lead
+    ? { cls: "bg-amber-500/20 text-amber-100", text: "Signed up on Facebook but never finished registering. Checking them in registers them now and emails their ticket." }
+    : look.validToday === true
+      ? { cls: "bg-green-600/20 text-green-200", text: `✓ Pass valid today (${look.today?.label ?? ""})` }
       : p.attendance === "online"
         ? { cls: "bg-amber-500/20 text-amber-200", text: "Registered to join online. They can still come in." }
         : look.validToday === false
@@ -380,7 +397,7 @@ function Card({ look, busy, onCheckIn, onClose }: { look: Look; busy: boolean; o
           <Swatches title="Top" list={TOPS} value={top} onChange={setTop} />
           <Swatches title="Bottom" list={BOTTOMS} value={bottom} onChange={setBottom} />
           <button className="btn-gold mt-5 w-full py-4 text-[18px] font-black" disabled={busy} onClick={() => onCheckIn({ gender, top, bottom })}>
-            {busy ? "Checking in…" : "Check in ✓"}
+            {busy ? (p.lead ? "Registering…" : "Checking in…") : p.lead ? "Register & check in ✓" : "Check in ✓"}
           </button>
           <button className="mt-3 w-full py-2 text-[14px] text-white/60 hover:text-white" onClick={onClose}>
             Cancel

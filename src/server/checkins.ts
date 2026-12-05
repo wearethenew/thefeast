@@ -56,6 +56,18 @@ export async function setDone(key: string, v: Done) {
   await writeFile(stateFile, JSON.stringify(all));
 }
 
+/**
+ * Someone from the Facebook sign-ups registered at the door: their ticket, kept by their lead code
+ * (so a second tap, on any registrar's phone, finds the same registration rather than a new one).
+ */
+export async function leadTicket(token: string): Promise<string | null> {
+  const d = await getDone(`lead/${token}`);
+  return d?.station || null;
+}
+export async function setLeadTicket(token: string, ticket: string) {
+  await setDone(`lead/${token}`, { at: new Date().toISOString(), gender: "", top: "", bottom: "", station: ticket });
+}
+
 /** "Ada", from however the first name was typed (one word, capitalised, at most 16 letters). */
 const firstName = (v: string) => {
   const w = v.trim().split(/\s+/)[0] ?? "";
