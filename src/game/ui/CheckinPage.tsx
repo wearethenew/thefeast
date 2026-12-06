@@ -21,14 +21,12 @@ const PIN_KEY = "feast-checkin-pin";
 const STATION_KEY = "feast-checkin-station";
 
 async function call<T>(pin: string, body: unknown): Promise<T> {
-  // never stuck waiting: past 15 seconds, say so
   const res = await fetch("/api/checkin", {
     method: "POST",
     headers: { "Content-Type": "application/json", "x-checkin-pin": pin },
     body: JSON.stringify(body),
-    signal: AbortSignal.timeout(15_000),
-  }).catch((e: Error) => {
-    throw new Error(e.name === "TimeoutError" ? "That took too long. Check the internet connection and try again." : "No internet connection. Try again.");
+  }).catch(() => {
+    throw new Error("No internet connection. Try again.");
   });
   const data = await res.json().catch(() => ({ ok: false, error: "No connection. Try again." }));
   if (!res.ok || !data.ok) throw Object.assign(new Error(data.error || "Something went wrong"), { status: res.status });
@@ -131,20 +129,32 @@ function Desk({ pin, onLock }: { pin: string; onLock: () => void }) {
     [onLock],
   );
 
+  const lookups = useRef(0);
   const open = useCallback(
     async (ticket: string) => {
       setErr("");
       setScan({ kind: "checking", ticket });
-      try {
-        const l = await call<Look>(pin, { action: "lookup", ticket });
-        beep(true);
-        setScan({ kind: "looking" });
-        setLook(l);
-      } catch (x) {
-        const e = x as Error & { status?: number };
-        if (e.status === 401) return onLock();
-        beep(false);
-        setScan({ kind: "bad", ticket, title: e.status === 404 ? "Ticket not found" : "Couldn't check", text: e.status === 404 ? "No one registered with this ticket. Search by their name or phone below." : e.message });
+      const mine = ++lookups.current;
+      // Until there's an answer, found or not found: a slow or failed try just tries again.
+      for (let tries = 0; mine === lookups.current; tries++) {
+        try {
+          const l = await call<Look>(pin, { action: "lookup", ticket });
+          if (mine !== lookups.current) return;
+          beep(true);
+          setScan({ kind: "looking" });
+          setLook(l);
+          return;
+        } catch (x) {
+          if (mine !== lookups.current) return;
+          const e = x as Error & { status?: number };
+          if (e.status === 401) return onLock();
+          if (e.status === 404 || e.status === 400) {
+            beep(false);
+            setScan({ kind: "bad", ticket, title: "Ticket not found", text: e.status === 404 ? "No one registered with this ticket. Search by their name or phone below." : e.message });
+            return;
+          }
+          await new Promise((r) => setTimeout(r, Math.min(800 + tries * 400, 3000)));
+        }
       }
     },
     [pin, onLock],

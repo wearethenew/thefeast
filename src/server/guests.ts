@@ -7,7 +7,8 @@ import { rowsOfOrThrow } from "./storage";
 // takes a second or two, too slow for every scan at a door rush), reads it again in the
 // background once that's old, and reads it fresh whenever a ticket isn't in what it remembers
 // (someone who registered a minute ago, or a row just fixed in the sheet).
-// A read that fails is never "not registered": it's a clear "try again".
+// A read that fails is never "not registered": it's a clear "try again". No time limits: a slow
+// read is waited for.
 
 type Reg = Record<string, unknown>;
 
@@ -16,7 +17,6 @@ const FRESH = 60_000;
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const slow = () => Object.assign(new Error("Couldn't reach the guest list (Google Sheets). Try again in a moment."), { slow: true });
-const within = <T>(work: Promise<T>, ms: number) => Promise.race([work, sleep(ms).then(() => Promise.reject(slow()))]);
 
 let mem: { rows: Reg[]; at: number } | null = null;
 let reading: Promise<Reg[]> | null = null;
@@ -51,7 +51,7 @@ function readSheet(): Promise<Reg[]> {
 
 /** Everyone registered: at once from the last read; from the sheet when there's none yet. */
 export async function guests(): Promise<Reg[]> {
-  if (!mem) return within(readSheet(), 9000);
+  if (!mem) return readSheet();
   if (Date.now() - mem.at > FRESH) readSheet().catch(() => {});
   return mem.rows;
 }
@@ -73,5 +73,5 @@ export async function findGuest(ticket: string): Promise<Reg | null> {
   if (known) return known;
   // not in the last read: the sheet itself, now (unless it was read this very moment)
   if (mem && Date.now() - mem.at < 3000) return null;
-  return [...(await within(readSheet(), 9000))].reverse().find((r) => same(r, t)) ?? null;
+  return [...(await readSheet())].reverse().find((r) => same(r, t)) ?? null;
 }

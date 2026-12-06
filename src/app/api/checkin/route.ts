@@ -74,15 +74,6 @@ function person(r: Reg) {
 type Person = ReturnType<typeof person>;
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
-/** Never left waiting at the door: past `ms`, a clear "try again" instead. */
-function inTime<T>(work: Promise<T>, ms: number): Promise<T> {
-  return Promise.race([
-    work,
-    sleep(ms).then(() => {
-      throw Object.assign(new Error("The connection is slow right now. Try again."), { slow: true });
-    }),
-  ]);
-}
 const pick = <T extends { id: string }>(list: readonly T[], v: unknown) => list.find((x) => x.id === v)?.id ?? "";
 
 /** Checks `p` in for today (once), for the main screen and the sheet too. */
@@ -248,13 +239,16 @@ async function handle(req: Request) {
 
   const ticket = readTicket(clean(body.ticket, 60));
   if (!ticket) return bad("That isn't a Feast ticket (they look like TF26-ABCD-EFGH)");
+  // (both at once: who it is, from the sheet, and whether they're in already today)
+  const done = action === "lookup" ? getDone(`${day.id}/${ticket}`) : null;
+  done?.catch(() => {});
   const reg = await findGuest(ticket);
   if (!reg) return bad("We couldn't find this ticket. Try searching by name or phone.", 404);
   const p = person(reg);
 
   if (action === "lookup") {
     const validToday = !day.feast ? null : p.attendance === "onsite" && (p.anyDay || p.days.includes(day.id));
-    return Response.json({ ok: true, today: day, person: p, validToday, checkedIn: await inTime(getDone(`${day.id}/${ticket}`), 5000) });
+    return Response.json({ ok: true, today: day, person: p, validToday, checkedIn: await done });
   }
 
   if (action !== "checkin") return bad("Invalid request");
