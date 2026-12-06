@@ -32,6 +32,7 @@ async function accessToken() {
     method: "POST",
     headers: { "Content-Type": "application/x-www-form-urlencoded" },
     body: new URLSearchParams({ grant_type: "urn:ietf:params:oauth:grant-type:jwt-bearer", assertion: `${header}.${claims}.${signature}` }),
+    signal: AbortSignal.timeout(10_000),
   });
   if (!res.ok) throw new Error(`sheets auth: ${res.status} ${await res.text()}`);
   const data = (await res.json()) as { access_token: string; expires_in: number };
@@ -43,6 +44,8 @@ async function call(path: string, init: RequestInit = {}) {
   const res = await fetch(`${API}/${process.env.GOOGLE_SHEET_ID}${path}`, {
     ...init,
     headers: { Authorization: `Bearer ${await accessToken()}`, "Content-Type": "application/json", ...(init.headers ?? {}) },
+    // (a connection that died never answers: given up on, so the read is tried again)
+    signal: init.signal ?? AbortSignal.timeout(10_000),
   });
   if (!res.ok) throw new Error(`sheets ${path}: ${res.status} ${await res.text()}`);
   return res.json();
@@ -80,6 +83,9 @@ async function ensureTab(tab: string, headers: string[]) {
   return cols;
 }
 
+/** The tab's columns as they are in the sheet: made, with these headers, if it isn't there yet. */
+export const ensureColumns = (tab: string, headers: string[]) => ensureTab(tab, headers);
+
 const cell = (v: unknown) => (v == null ? "" : typeof v === "object" ? JSON.stringify(v) : String(v));
 
 /**
@@ -98,7 +104,8 @@ export async function appendRow(tab: string, headers: string[], row: Record<stri
 
 /**
  * Fill in some cells of one row (sheet row `at`, found by appendRow), each under its header.
- * Only ever used on a row just appended: no other row is touched.
+ * Only ever used on a row just appended, or (the Attendance tab) on the row just read for that
+ * ticket: no other row is touched.
  */
 export async function updateCells(tab: string, headers: string[], at: number, values: Record<string, unknown>) {
   if (at < 2) return;

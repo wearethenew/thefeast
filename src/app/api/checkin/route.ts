@@ -3,10 +3,11 @@ import { timingSafeEqual } from "node:crypto";
 import QRCode from "qrcode";
 import { BOTTOMS, GENDERS, SESSIONS, TOPS, readTicket, sessionOf, type SessionId } from "@/game/data/checkin";
 import { DAYS, daysFull, daysPass, pickedDays } from "@/server/days";
-import { addToFeed, getDone, leadTicket, setDone, setLeadTicket, today, type Done } from "@/server/checkins";
+import { checkedIn, markIn } from "@/server/attendance";
+import { today } from "@/server/checkins";
 import { emailConfigured, sendEmail } from "@/server/email";
 import { confirmation, referralCode, ticketId } from "@/server/register";
-import { addGuest, findGuest, guests } from "@/server/guests";
+import { addGuest, findGuest, guests, guestsNow } from "@/server/guests";
 import { rowsOf, rowsOfOrThrow, save } from "@/server/storage";
 import { BREAKOUTS } from "@/game/data/breakouts";
 import { bad, clean } from "@/server/validate";
@@ -30,8 +31,8 @@ import { bad, clean } from "@/server/validate";
 //                                                        → registers a Facebook sign-up there and then
 //                                                          (ticket, referral ID, confirmation email)
 //                                                          and checks them in
-// Whether someone is checked in today is kept in Netlify Blobs (fast, and no Google quota at the
-// door rush); each check-in is also added to the sheet's Check-ins tab, after the answer.
+// Who's checked in is kept in the Google Sheet's Attendance tab: a row per person, a column per
+// session (see attendance.ts). The hall's main screen reads it from there too.
 
 type Reg = Record<string, unknown>;
 
@@ -84,46 +85,24 @@ type Person = ReturnType<typeof person>;
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const pick = <T extends { id: string }>(list: readonly T[], v: unknown) => list.find((x) => x.id === v)?.id ?? "";
 
-const keyOf = (day: ReturnType<typeof today>, session: SessionId, ticket: string) => `${day.id}/${session}/${ticket}`;
+type Day = ReturnType<typeof today>;
+type Done = { at: string; gender: string; top: string; bottom: string; station: string };
+const doneAt = (at: string | null): Done | null => (at ? { at, gender: "", top: "", bottom: "", station: "" } : null);
+const SESSION_IDS = SESSIONS.map((s) => s.id);
 /** Their check-ins today, session by session (null: not that session). */
-async function sessionsOf(day: ReturnType<typeof today>, ticket: string) {
-  const done = await Promise.all(SESSIONS.map((s) => getDone(keyOf(day, s.id, ticket))));
-  return Object.fromEntries(SESSIONS.map((s, i) => [s.id, done[i]])) as Record<SessionId, Done | null>;
+async function sessionsOf(day: Day, ticket: string, fresh = false) {
+  const at = await checkedIn(day, ticket, SESSION_IDS, fresh);
+  return Object.fromEntries(SESSION_IDS.map((id) => [id, doneAt(at[id])])) as Record<SessionId, Done | null>;
 }
 
-/** Checks `p` in for this session today (once), for the main screen and the sheet too. */
-async function checkIn(p: Person, day: ReturnType<typeof today>, body: Record<string, unknown>) {
+/** Checks `p` in for this session today (once): in the sheet, and so on the hall's screen. */
+async function checkIn(p: Person, day: Day, body: Record<string, unknown>) {
   const session = sessionOf(body.session);
-  const key = keyOf(day, session, p.ticket);
   const validToday = !day.feast ? null : p.attendance === "onsite" && (p.anyDay || p.days.includes(day.id));
-  const before = await getDone(key);
-  if (before) return { ok: true, today: day, session, person: p, validToday, checkedIn: before, sessions: await sessionsOf(day, p.ticket), already: true };
-  const done: Done = {
-    at: new Date().toISOString(),
-    gender: pick(GENDERS, body.gender),
-    top: pick(TOPS, body.top),
-    bottom: pick(BOTTOMS, body.bottom),
-    station: clean(body.station, 30),
-  };
-  await setDone(key, done);
-  // the main screen in the hall (/hall): first name and look only
-  await addToFeed(day.id, { at: done.at, name: p.firstName, gender: done.gender, top: done.top, bottom: done.bottom }).catch((e) => console.error("[checkin] feed", e));
-  after(() =>
-    save("checkins", {
-      day: day.id,
-      ticket_id: p.ticket,
-      first_name: p.firstName,
-      last_name: p.lastName,
-      attendance: p.attendance,
-      days: p.days.join(","),
-      gender: done.gender,
-      top: done.top,
-      bottom: done.bottom,
-      station: done.station,
-      session,
-    }).catch((e) => console.error("[checkin] sheet", e)),
-  );
-  return { ok: true, today: day, session, person: p, validToday, checkedIn: done, already: false };
+  const picks = { gender: pick(GENDERS, body.gender), top: pick(TOPS, body.top), bottom: pick(BOTTOMS, body.bottom), station: clean(body.station, 30) };
+  const r = await markIn(day, p, session, picks);
+  if (r.already) return { ok: true, today: day, session, person: p, validToday, checkedIn: doneAt(r.at), sessions: await sessionsOf(day, p.ticket), already: true };
+  return { ok: true, today: day, session, person: p, validToday, checkedIn: { ...picks, at: r.at }, already: false };
 }
 
 // The breakout places booked (the sheet's Breakouts tab), for the breakout doors: the last read kept
@@ -149,31 +128,19 @@ async function bookingOf(ticket: string) {
  * At a breakout's door: who it is and whether they booked this breakout; checking in only those
  * who did (once). Not shown on the hall's main screen (they're in a breakout room).
  */
-async function breakoutDoor(action: string, ticket: string, breakoutId: string, day: ReturnType<typeof today>, body: Record<string, unknown>) {
+async function breakoutDoor(action: string, ticket: string, breakoutId: string, day: Day, body: Record<string, unknown>) {
   const b = BREAKOUTS.find((x) => x.id === breakoutId)!;
-  const key = `${day.id}/breakout-${b.id}/${ticket}`;
-  const [reg, booked, before] = await Promise.all([findGuest(ticket), bookingOf(ticket), getDone(key)]);
+  const place = `breakout-${b.id}`;
+  const [reg, booked, was] = await Promise.all([findGuest(ticket), bookingOf(ticket), checkedIn(day, ticket, [place])]);
+  const before = doneAt(was[place]);
   if (!reg) return bad("We couldn't find this ticket. Try searching by name or phone.", 404);
   const p = person(reg);
   const answer = { ok: true, today: day, breakout: { id: b.id, booked: booked === b.id, bookedFor: booked }, person: p, validToday: null, checkedIn: before };
   if (action === "lookup" || before) return Response.json({ ...answer, already: !!before });
   if (action !== "checkin") return bad("Invalid request");
   if (booked !== b.id) return bad(booked ? `They booked another breakout, not ${b.name}.` : `They haven't booked a place in ${b.name}.`, 403);
-  const done: Done = { at: new Date().toISOString(), gender: "", top: "", bottom: "", station: clean(body.station, 30) };
-  await setDone(key, done);
-  after(() =>
-    save("checkins", {
-      day: day.id,
-      ticket_id: p.ticket,
-      first_name: p.firstName,
-      last_name: p.lastName,
-      attendance: p.attendance,
-      days: p.days.join(","),
-      station: done.station,
-      session: `breakout: ${b.name}`,
-    }).catch((e) => console.error("[checkin] sheet", e)),
-  );
-  return Response.json({ ...answer, checkedIn: done, already: false });
+  const r = await markIn(day, p, place, { gender: "", top: "", bottom: "", station: clean(body.station, 30) });
+  return Response.json({ ...answer, checkedIn: doneAt(r.at), already: r.already });
 }
 
 /** Taps on more than one phone at once for the same Facebook sign-up: one registration. */
@@ -215,7 +182,6 @@ async function registerLead(lead: Reg, day: ReturnType<typeof today>): Promise<R
     installation: "",
   };
   await save("registrations", row);
-  await setLeadTicket(String(lead.token), ticket);
   addGuest(row);
   if (emailed) {
     const qr = await QRCode.toBuffer(ticket, { type: "png", width: 440, margin: 2, errorCorrectionLevel: "M", color: { dark: "#06134d", light: "#ffffff" } });
@@ -249,8 +215,9 @@ async function handle(req: Request) {
   const action = String(body.action ?? "");
   const day = today();
   if (action === "ping") {
-    // (the list read now, while the registrar gets ready: the first scan is quick)
-    after(() => guests().catch(() => {}));
+    // (the list read now, while the registrar gets ready: the first scan is quick. Read before
+    // answering, not after: work left running after the answer can be frozen halfway on Netlify)
+    await guests().catch(() => {});
     return Response.json({ ok: true, today: day });
   }
 
@@ -290,9 +257,9 @@ async function handle(req: Request) {
     const token = clean(body.lead, 80);
     const lead = (await leads()).find((l) => l.token === token);
     if (!lead) return bad("We couldn't find this Facebook sign-up. Try searching again.", 404);
-    // registered already (on the website, or a moment ago on another phone): check that one in
-    const done = await leadTicket(token);
-    let reg = (done && (await findGuest(done))) || registeredAs(await guests(), lead);
+    // registered already (on the website, or a moment ago on another phone: the sheet read again
+    // to be sure): check that one in
+    let reg = registeredAs(await guests(), lead) || registeredAs(await guestsNow(), lead);
     const created = !reg;
     if (!reg) {
       let job = registering.get(token);

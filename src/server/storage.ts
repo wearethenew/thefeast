@@ -23,9 +23,9 @@ export const TABLES = {
   // Saturday's breakout sessions: one row per answer to the attendant ("yes" with the session, or
   // "no"); number is the place among all breakout registrations, session_number within the session
   breakouts: { tab: "Breakouts", headers: ["created_at", "number", "session", "session_number", "status", "answer", "ticket_id", "first_name", "last_name", "email", "phone"] },
-  // the registrars' check-ins at the door, one row per person per day (see /api/checkin); gender
-  // and clothes colours are optional, for the avatar that walks into the hall on the main screen
-  checkins: { tab: "Check-ins", headers: ["created_at", "day", "ticket_id", "first_name", "last_name", "attendance", "days", "gender", "top", "bottom", "station", "session"] },
+  // the first check-ins at the door (no longer written: who's checked in is in the Attendance tab,
+  // see attendance.ts)
+  checkins: { tab: "Check-ins", headers: ["created_at", "day", "ticket_id", "first_name", "last_name", "attendance", "days", "gender", "top", "bottom", "station"] },
   // people who signed up on Facebook (its lead form) and are asked by email to finish registering:
   // their link carries only `token`, and the form fills itself in from here (see /api/lead)
   leads: { tab: "Leads", headers: ["created_at", "token", "first_name", "last_name", "email", "phone", "source", "emailed_at"] },

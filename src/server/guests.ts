@@ -20,9 +20,13 @@ const slow = () => Object.assign(new Error("Couldn't reach the guest list (Googl
 
 let mem: { rows: Reg[]; at: number } | null = null;
 let reading: Promise<Reg[]> | null = null;
+let readingSince = 0;
 
 /** The sheet read now (one read at a time, however many scans ask), once more if Google's busy. */
 function readSheet(): Promise<Reg[]> {
+  // a read that's been going a long time is stuck (a server frozen halfway through it): a new one
+  if (reading && Date.now() - readingSince > 12_000) reading = null;
+  if (!reading) readingSince = Date.now();
   reading ??= (async () => {
     try {
       for (let attempt = 0; ; attempt++) {
@@ -43,7 +47,7 @@ function readSheet(): Promise<Reg[]> {
         }
       }
     } finally {
-      reading = null;
+      if (Date.now() - readingSince < 12_000) reading = null;
     }
   })();
   return reading;
@@ -55,6 +59,9 @@ export async function guests(): Promise<Reg[]> {
   if (Date.now() - mem.at > FRESH) readSheet().catch(() => {});
   return mem.rows;
 }
+
+/** Everyone registered, read from the sheet now (not the last read). */
+export const guestsNow = () => readSheet();
 
 /** Someone registered just now (at the door): in what this server remembers at once. */
 export function addGuest(row: Reg) {
