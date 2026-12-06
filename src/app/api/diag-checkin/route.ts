@@ -25,5 +25,9 @@ export async function GET() {
     timed("blobs get (eventual)", async () => (await getStore({ name: "checkins" }).get("diag/none", { type: "json" })) === null),
     timed("blobs list (strong)", async () => (await strong().list({ prefix: "diag/" })).blobs.length),
   ]);
+  // writing: one empty marker under diag/ (nothing reads it), then listed back
+  const mark = `diag/w-${Date.now()}`;
+  results.push(await timed("blobs set", async () => (await strong().set(mark, ""), true)));
+  results.push(await timed("blobs list after set", async () => (await strong().list({ prefix: mark })).blobs.length));
   return Response.json(results);
 }
