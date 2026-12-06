@@ -3,7 +3,7 @@ import { appendFile, mkdir, readFile } from "node:fs/promises";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
 import { getStore } from "@netlify/blobs";
-import { appendRow, readColumn, readRows, sheetsConfigured, updateCells } from "./sheets";
+import { appendRow, readRowsOrThrow, readColumn, readRows, sheetsConfigured, updateCells } from "./sheets";
 
 // Where Feast entries go, in order of preference:
 //  1. Google Sheets (GOOGLE_SHEET_ID + service account): one tab per table, see sheets.ts.
@@ -118,6 +118,12 @@ export async function rowsOf(table: Table): Promise<Record<string, unknown>[]> {
   } catch {
     return [];
   }
+}
+
+/** Like rowsOf, but throws when the sheet can't be read (instead of finding no one). */
+export async function rowsOfOrThrow(table: Table): Promise<Record<string, unknown>[]> {
+  if (sheetsConfigured()) return readRowsOrThrow(TABLES[table].tab);
+  return rowsOf(table);
 }
 
 /** The (latest) entry whose `field` is `value`, ignoring case and spaces; null if none. */

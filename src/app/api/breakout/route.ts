@@ -2,7 +2,8 @@ import { after } from "next/server";
 import { BREAKOUTS, breakoutTitle } from "@/game/data/breakouts";
 import { pickedDays } from "@/server/days";
 import { emailConfigured, sendEmail } from "@/server/email";
-import { fill, findOne, rowsOf, save } from "@/server/storage";
+import { fill, rowsOf, save } from "@/server/storage";
+import { findGuest } from "@/server/guests";
 import { bad, clean } from "@/server/validate";
 
 // Saturday's breakout sessions, booked with the attendant in the Main Hall. Only onsite registrants
@@ -23,7 +24,9 @@ export async function POST(req: Request) {
   const m = raw.match(/^TF26([A-Z0-9]{4})([A-Z0-9]{4})$/);
   if (!m) return bad("We couldn't read your ticket ID");
   const ticket = `TF26-${m[1]}-${m[2]}`;
-  const reg = await findOne("registrations", "ticket_id", ticket);
+  // (from the sheet; a read that fails says so, it's never "not found")
+  const reg = await findGuest(ticket).catch(() => undefined);
+  if (reg === undefined) return bad("We couldn't check your ticket just now. Please try again in a moment.", 503);
   if (!reg) return bad("We couldn't find your registration", 404);
   // onsite, and with us on Saturday
   const eligible = String(reg.attendance) === "onsite" && pickedDays(reg.days).some((d) => d.id === "sat");

@@ -1,6 +1,6 @@
 import QRCode from "qrcode";
 import { daysPass, pickedDays } from "@/server/days";
-import { findOne } from "@/server/storage";
+import { findGuest } from "@/server/guests";
 import { bad, clean } from "@/server/validate";
 
 // "I've registered already": back on another visit (or another phone), the check-in pass's ticket
@@ -14,7 +14,9 @@ export async function POST(req: Request) {
   const m = raw.match(/^TF26([A-Z0-9]{4})([A-Z0-9]{4})$/);
   if (!m) return bad("That doesn't look like a ticket ID: it's on your pass, like TF26-ABCD-EFGH");
   const ticket = `TF26-${m[1]}-${m[2]}`;
-  const r = await findOne("registrations", "ticket_id", ticket);
+  // (from the sheet; a read that fails says so, it's never "not found")
+  const r = await findGuest(ticket).catch(() => undefined);
+  if (r === undefined) return bad("We couldn't check your ticket just now. Please try again in a moment.", 503);
   if (!r) return bad("We couldn't find that ticket ID. Check it against your confirmation email.", 404);
   const online = String(r.attendance) === "online";
   const firstName = String(r.first_name ?? "");

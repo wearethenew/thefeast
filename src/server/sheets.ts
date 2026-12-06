@@ -109,7 +109,14 @@ export async function updateCells(tab: string, headers: string[], at: number, va
   if (data.length) await call("/values:batchUpdate", { method: "POST", body: JSON.stringify({ valueInputOption: "RAW", data }) });
 }
 
-/** Every row of a tab, as { header: value }. */
+/** Every row of a tab, as { header: value }; throws when Google can't be reached or says no. */
+export async function readRowsOrThrow(tab: string): Promise<Record<string, string>[]> {
+  const data = (await call(`/values/${encodeURIComponent(tab)}`)) as { values?: string[][] };
+  const [head = [], ...rows] = data.values ?? [];
+  return rows.map((r) => Object.fromEntries(head.map((h, i) => [h, r[i] ?? ""])));
+}
+
+/** Every row of a tab, as { header: value } (none, when the sheet can't be read). */
 export async function readRows(tab: string): Promise<Record<string, string>[]> {
   try {
     const data = (await call(`/values/${encodeURIComponent(tab)}`)) as { values?: string[][] };

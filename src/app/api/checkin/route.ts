@@ -6,6 +6,7 @@ import { DAYS, daysFull, daysPass, pickedDays } from "@/server/days";
 import { addToFeed, getDone, leadTicket, setDone, setLeadTicket, today, type Done } from "@/server/checkins";
 import { emailConfigured, sendEmail } from "@/server/email";
 import { confirmation, referralCode, ticketId } from "@/server/register";
+import { addGuest, findGuest, guests } from "@/server/guests";
 import { rowsOf, save } from "@/server/storage";
 import { bad, clean } from "@/server/validate";
 
@@ -34,18 +35,8 @@ function pinOk(req: Request) {
   return got.length === w.length && timingSafeEqual(got, w);
 }
 
-// Registrations (and the Facebook sign-ups), kept for a short while: every scan reading the whole
-// sheet would run into Google's limit at the door rush. A ticket not found reads the sheet again
-// (someone who just registered), at most every 15 seconds.
-let regs: { rows: Reg[]; at: number } | null = null;
-async function registrations(fresh = false) {
-  const age = regs ? Date.now() - regs.at : Infinity;
-  if (!regs || age > 120_000 || (fresh && age > 15_000)) {
-    const rows = await rowsOf("registrations");
-    if (rows.length || !regs) regs = { rows, at: Date.now() };
-  }
-  return regs.rows;
-}
+// Registrations: from the sheet, via guests.ts (the last read kept a minute; a ticket not in it
+// reads the sheet again). The Facebook sign-ups: their tab, kept 5 minutes.
 let leadRows: { rows: Reg[]; at: number } | null = null;
 async function leads() {
   if (!leadRows || Date.now() - leadRows.at > 300_000) {
@@ -53,10 +44,6 @@ async function leads() {
     if (rows.length || !leadRows) leadRows = { rows: rows.filter((r) => r.source !== "test" || process.env.NODE_ENV !== "production"), at: Date.now() };
   }
   return leadRows.rows;
-}
-async function findTicket(ticket: string) {
-  const find = (rows: Reg[]) => [...rows].reverse().find((r) => String(r.ticket_id ?? "").trim().toUpperCase() === ticket);
-  return find(await inTime(registrations(), 9000)) ?? find(await inTime(registrations(true), 6000)) ?? null;
 }
 const digitsOf = (v: unknown) => String(v ?? "").replace(/\D/g, "").slice(-10);
 /** The registration of someone from the Facebook sign-ups, if they've registered (same email or phone). */
@@ -171,7 +158,7 @@ async function registerLead(lead: Reg, day: ReturnType<typeof today>): Promise<R
   };
   await save("registrations", row);
   await setLeadTicket(String(lead.token), ticket);
-  (await registrations()).push(row);
+  addGuest(row);
   if (emailed) {
     const qr = await QRCode.toBuffer(ticket, { type: "png", width: 440, margin: 2, errorCorrectionLevel: "M", color: { dark: "#06134d", light: "#ffffff" } });
     const mail = confirmation(firstName, code, ticket, `You're with us onsite: ${daysFull(picked)}.`, daysFull(picked), false);
@@ -205,7 +192,7 @@ async function handle(req: Request) {
   const day = today();
   if (action === "ping") {
     // (the list read now, while the registrar gets ready: the first scan is quick)
-    after(() => registrations().catch(() => {}));
+    after(() => guests().catch(() => {}));
     return Response.json({ ok: true, today: day });
   }
 
@@ -219,7 +206,7 @@ async function handle(req: Request) {
       const name = `${r.first_name ?? ""} ${r.last_name ?? ""}`.toLowerCase();
       return words.every((w) => name.includes(w));
     };
-    const rows = await registrations();
+    const rows = await guests();
     const hits = rows
       .filter(match)
       .slice(-8)
@@ -246,7 +233,7 @@ async function handle(req: Request) {
     if (!lead) return bad("We couldn't find this Facebook sign-up. Try searching again.", 404);
     // registered already (on the website, or a moment ago on another phone): check that one in
     const done = await leadTicket(token);
-    let reg = (done && (await findTicket(done))) || registeredAs(await registrations(true), lead);
+    let reg = (done && (await findGuest(done))) || registeredAs(await guests(), lead);
     const created = !reg;
     if (!reg) {
       let job = registering.get(token);
@@ -261,7 +248,7 @@ async function handle(req: Request) {
 
   const ticket = readTicket(clean(body.ticket, 60));
   if (!ticket) return bad("That isn't a Feast ticket (they look like TF26-ABCD-EFGH)");
-  const reg = await findTicket(ticket);
+  const reg = await findGuest(ticket);
   if (!reg) return bad("We couldn't find this ticket. Try searching by name or phone.", 404);
   const p = person(reg);
 
