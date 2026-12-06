@@ -15,8 +15,8 @@ const RETURN_LABEL: Record<string, string> = { merch: "your pre-order", game: "c
 
 const KEY_DETAILS = [
   { day: "Fri 11 Dec", what: "Prayer & Worship Night" },
-  { day: "Sat 12 Dec", what: "The Word: Pastor Shola Okodugha & Min. Kaestrings · Breakout sessions" },
-  { day: "Sun 13 Dec", what: "The Word: Pastor Shola Okodugha & Min. Sunmisola Agbebi-Okeleye" },
+  { day: "Sat 12 Dec", what: "The Word · Breakout sessions" },
+  { day: "Sun 13 Dec", what: "The Word" },
 ];
 /** How you'll attend onsite: the days, as stored and as said. */
 /** The three Feast days: pick any of them when coming onsite. */
