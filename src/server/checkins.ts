@@ -7,7 +7,8 @@ import { DAYS } from "./days";
 
 // The door check-ins (/api/checkin) and the hall's main screen (/api/hall). On Netlify, kept in
 // Netlify Blobs: fast, and no Google quota at the door rush. In local development, files in .data.
-//   <day>/<ticket>     who's checked in today, and how (the registrar's optional picks)
+//   <day>/<session>/<ticket>  who's checked in for that session today, and how (the registrar's
+//                      optional picks)
 //   feed/<day>/<…>     what the main screen shows of each: first name and look, nothing else. All of
 //                      it is in the key itself, so the screen reads a day's arrivals with one listing.
 
@@ -18,7 +19,9 @@ export type Arrival = { at: string; name: string; gender: string; top: string; b
 export function today() {
   const date = new Intl.DateTimeFormat("en-CA", { timeZone: "Africa/Lagos" }).format(new Date());
   const i = ["2026-12-11", "2026-12-12", "2026-12-13"].indexOf(date);
-  return i >= 0 ? { id: DAYS[i].id, label: DAYS[i].date, feast: true } : { id: date, label: date, feast: false };
+  return i >= 0
+    ? { id: DAYS[i].id, label: DAYS[i].date, name: `${DAYS[i].name} ${DAYS[i].date.slice(4)}`, feast: true }
+    : { id: date, label: date, name: `${new Intl.DateTimeFormat("en-GB", { timeZone: "Africa/Lagos", weekday: "long", day: "numeric", month: "short" }).format(new Date())} (not a Feast day: trying it out)`, feast: false };
 }
 
 function blobs() {

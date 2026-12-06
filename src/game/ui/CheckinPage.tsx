@@ -2,7 +2,8 @@
 
 import jsQR from "jsqr";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { BOTTOMS, GENDERS, TOPS, readTicket, type Swatch } from "../data/checkin";
+import { BOTTOMS, GENDERS, SESSIONS, TOPS, readTicket, sessionNow, type SessionId, type Swatch } from "../data/checkin";
+import { BREAKOUTS } from "../data/breakouts";
 import { field, label } from "./Shell";
 
 /**
@@ -10,15 +11,20 @@ import { field, label } from "./Shell";
  * registrars' PIN (kept on this device). The camera reads the QR code on someone's pass (or the
  * registrar searches by name or phone); their name and days show, the registrar may tap male or
  * female and the colours they're wearing (all optional, for their avatar on the main screen), and
- * Check in. One check-in per person per day.
+ * Check in. One check-in per person per session (morning, afternoon, evening) of the day: the day
+ * is today's (in Lagos), shown at the top with the session, which the registrar can change.
  */
 
 type Person = { ticket: string; firstName: string; lastName: string; attendance?: string; days?: string[]; passDays: string; kids?: number; teens?: number; phoneEnd?: string; /** Signed up on Facebook, never registered: their lead code. */ lead?: string };
 type Done = { at: string; gender: string; top: string; bottom: string };
-type Look = { today?: { id: string; label: string; feast: boolean }; person: Person; validToday: boolean | null; checkedIn: Done | null; already?: boolean; registeredNow?: boolean };
+type Day = { id: string; label: string; name: string; feast: boolean };
+type Look = { today?: Day; session?: SessionId; breakout?: { id: string; booked: boolean; bookedFor: string | null }; sessions?: Record<SessionId, Done | null>; person: Person; validToday: boolean | null; checkedIn: Done | null; already?: boolean; registeredNow?: boolean };
 
 const PIN_KEY = "feast-checkin-pin";
 const STATION_KEY = "feast-checkin-station";
+/** Where this phone checks people in: the main hall ("hall") or one breakout's door (its id). */
+const PLACE_KEY = "feast-checkin-place";
+const breakoutName = (id?: string | null) => BREAKOUTS.find((b) => b.id === id)?.name ?? "";
 
 async function call<T>(pin: string, body: unknown): Promise<T> {
   const res = await fetch("/api/checkin", {
@@ -108,9 +114,29 @@ function Desk({ pin, onLock }: { pin: string; onLock: () => void }) {
   /** What the camera's square says: looking, checking a ticket, or why it didn't work. */
   const [scan, setScan] = useState<ScanState>({ kind: "looking" });
   const scanning = !look && !welcome && scan.kind === "looking";
-  // the guest list read on the server as the desk opens: the first scan is quick
+  /** The day being checked in (today in Lagos, from the server) and the session. */
+  const [day, setDay] = useState<Day | null>(null);
+  const [session, setSession] = useState<SessionId>("morning");
+  const [sessionPicked, setSessionPicked] = useState(false);
+  const [place, setPlace] = useState("hall");
   useEffect(() => {
-    call(pin, { action: "ping" }).catch(() => {});
+    const v = localStorage.getItem(PLACE_KEY);
+    if (v && BREAKOUTS.some((b) => b.id === v)) setPlace(v);
+  }, []);
+  /** What's sent with a lookup or check-in: the session, or the breakout at whose door this is. */
+  const where = place === "hall" ? { session } : { breakout: place };
+  // the session by the clock, until the registrar picks one
+  useEffect(() => {
+    if (sessionPicked) return;
+    setSession(sessionNow());
+    const t = setInterval(() => setSession(sessionNow()), 30_000);
+    return () => clearInterval(t);
+  }, [sessionPicked]);
+  // the guest list read on the server as the desk opens (the first scan is quick), and today
+  useEffect(() => {
+    call<{ today: Day }>(pin, { action: "ping" })
+      .then((r) => setDay(r.today))
+      .catch(() => {});
   }, [pin]);
   // a ticket not found (or not a ticket): shown a moment, then back to looking
   useEffect(() => {
@@ -138,7 +164,7 @@ function Desk({ pin, onLock }: { pin: string; onLock: () => void }) {
       // Until there's an answer, found or not found: a slow or failed try just tries again.
       for (let tries = 0; mine === lookups.current; tries++) {
         try {
-          const l = await call<Look>(pin, { action: "lookup", ticket });
+          const l = await call<Look>(pin, { action: "lookup", ticket, ...where });
           if (mine !== lookups.current) return;
           beep(true);
           setScan({ kind: "looking" });
@@ -157,7 +183,8 @@ function Desk({ pin, onLock }: { pin: string; onLock: () => void }) {
         }
       }
     },
-    [pin, onLock],
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [pin, onLock, session, place],
   );
 
   const onCode = useCallback(
@@ -180,8 +207,8 @@ function Desk({ pin, onLock }: { pin: string; onLock: () => void }) {
     try {
       // a Facebook sign-up: registered there and then (ticket emailed), and checked in
       const l = look.person.lead
-        ? await call<Look>(pin, { action: "lead-checkin", lead: look.person.lead, ...pick, station })
-        : await call<Look>(pin, { action: "checkin", ticket: look.person.ticket, ...pick, station });
+        ? await call<Look>(pin, { action: "lead-checkin", lead: look.person.lead, ...pick, station, ...where })
+        : await call<Look>(pin, { action: "checkin", ticket: look.person.ticket, ...pick, station, ...where });
       if (l.already) {
         setLook(l);
       } else {
@@ -222,12 +249,29 @@ function Desk({ pin, onLock }: { pin: string; onLock: () => void }) {
         </div>
       </header>
 
+      <DayBanner
+        day={day}
+        session={session}
+        place={place}
+        onPlace={(v) => {
+          setPlace(v);
+          localStorage.setItem(PLACE_KEY, v);
+        }}
+        locked={!!look || !!welcome || scan.kind === "checking"}
+        onSession={(s) => {
+          setSession(s);
+          setSessionPicked(true);
+        }}
+      />
+
       <div className="mx-auto flex w-full max-w-xl flex-1 flex-col px-4 py-4">
         {welcome ? (
           <div className="flex flex-1 flex-col items-center justify-center rounded-2xl bg-green-600/90 p-8 text-center">
             <div className="text-7xl">✓</div>
             <div className="mt-3 text-3xl font-black">Welcome, {welcome.name}!</div>
-            <div className="mt-1 text-white/85">Checked in</div>
+            <div className="mt-1 text-white/85">
+              Checked in · {place === "hall" ? `${day?.feast ? day.name : "today"} · ${SESSIONS.find((x) => x.id === session)?.label}` : `${breakoutName(place)} breakout`}
+            </div>
             {welcome.ticket && (
               <div className="mt-3 text-[15px] text-white/90">
                 Registered now · ticket <span className="font-mono font-bold">{welcome.ticket}</span>, emailed to them
@@ -235,7 +279,7 @@ function Desk({ pin, onLock }: { pin: string; onLock: () => void }) {
             )}
           </div>
         ) : look ? (
-          <Card look={look} busy={busy} onCheckIn={checkIn} onClose={() => (setLook(null), setErr(""))} />
+          <Card look={look} session={session} place={place} busy={busy} onCheckIn={checkIn} onClose={() => (setLook(null), setErr(""))} />
         ) : (
           <>
             <Scanner active={scanning} state={scan} onCode={onCode} onDismiss={() => setScan({ kind: "looking" })} />
@@ -247,6 +291,77 @@ function Desk({ pin, onLock }: { pin: string; onLock: () => void }) {
         {look && err && <p className="mt-3 rounded-lg bg-red-500/15 px-3 py-2 text-center text-[14px] text-red-200">{err}</p>}
       </div>
     </main>
+  );
+}
+
+/** What's being checked in, always in sight: the day (today, in Lagos) and the session. */
+function DayBanner({
+  day,
+  session,
+  place,
+  locked,
+  onSession,
+  onPlace,
+}: {
+  day: Day | null;
+  session: SessionId;
+  place: string;
+  locked: boolean;
+  onSession: (s: SessionId) => void;
+  onPlace: (p: string) => void;
+}) {
+  const tab = (on: boolean) => `h-9 flex-1 rounded-[2px] text-[13px] font-bold uppercase tracking-wider ${on ? "bg-white/15 text-white" : "text-white/50 disabled:opacity-35"}`;
+  return (
+    <div className={`border-b border-white/10 px-4 py-3 ${day && !day.feast ? "bg-amber-500/15" : "bg-gold/10"}`}>
+      <div className="mx-auto w-full max-w-xl">
+        <div className="mb-3 flex gap-1 rounded-[3px] bg-black/25 p-1">
+          <button className={tab(place === "hall")} disabled={locked && place !== "hall"} onClick={() => onPlace("hall")}>
+            Main hall
+          </button>
+          <button className={tab(place !== "hall")} disabled={locked && place === "hall"} onClick={() => place === "hall" && onPlace(BREAKOUTS[0].id)}>
+            Breakout door
+          </button>
+        </div>
+        <div className="text-[11px] font-semibold uppercase tracking-[0.2em] text-white/60">Checking in for</div>
+        <div className="mt-0.5 text-2xl font-black leading-tight">{place === "hall" ? (day ? day.name : "…") : `${breakoutName(place)} breakout`}</div>
+        {place !== "hall" && <div className="mt-0.5 text-[13px] text-white/65">Only those who booked a place in {breakoutName(place)} can come in</div>}
+        {place !== "hall" ? (
+          <div className="mt-2 grid grid-cols-3 gap-2" role="radiogroup" aria-label="Breakout">
+            {BREAKOUTS.map((b) => (
+              <button
+                key={b.id}
+                role="radio"
+                aria-checked={place === b.id}
+                disabled={locked && place !== b.id}
+                className={`h-11 rounded-[2px] border px-1 text-[13px] font-bold leading-tight transition ${
+                  place === b.id ? "border-gold bg-gold text-royal-deep" : "border-white/20 bg-white/[0.05] text-white/80 disabled:opacity-35"
+                }`}
+                onClick={() => onPlace(b.id)}
+              >
+                {b.name}
+              </button>
+            ))}
+          </div>
+        ) : (
+        <div className="mt-2 grid grid-cols-3 gap-2" role="radiogroup" aria-label="Session">
+          {SESSIONS.map((s) => (
+            <button
+              key={s.id}
+              role="radio"
+              aria-checked={session === s.id}
+              disabled={locked && session !== s.id}
+              className={`h-11 rounded-[2px] border text-[15px] font-bold transition ${
+                session === s.id ? "border-gold bg-gold text-royal-deep" : "border-white/20 bg-white/[0.05] text-white/80 disabled:opacity-35"
+              }`}
+              onClick={() => onSession(s.id)}
+            >
+              {s.label}
+            </button>
+          ))}
+        </div>
+        )}
+      </div>
+    </div>
   );
 }
 
@@ -530,11 +645,14 @@ function Search({ pin, onPick, onError }: { pin: string; onPick: (person: Person
 }
 
 /** Who was scanned: their name and days, the optional avatar picks, and Check in. */
-function Card({ look, busy, onCheckIn, onClose }: { look: Look; busy: boolean; onCheckIn: (pick: { gender: string; top: string; bottom: string }) => void; onClose: () => void }) {
+function Card({ look, session, place, busy, onCheckIn, onClose }: { look: Look; session: SessionId; place: string; busy: boolean; onCheckIn: (pick: { gender: string; top: string; bottom: string }) => void; onClose: () => void }) {
   const [gender, setGender] = useState("");
   const [top, setTop] = useState("");
   const [bottom, setBottom] = useState("");
   const p = look.person;
+  const sessionName = (id?: string) => SESSIONS.find((x) => x.id === id)?.label ?? "";
+  // their other sessions today
+  const earlier = SESSIONS.filter((x) => x.id !== session && look.sessions?.[x.id]).map((x) => `${x.label} at ${time(look.sessions![x.id]!.at)}`);
   const company = [p.kids && `${p.kids} ${p.kids === 1 ? "kid" : "kids"}`, p.teens && `${p.teens} ${p.teens === 1 ? "teen" : "teens"}`].filter(Boolean).join(" & ");
   const status = p.lead
     ? { cls: "bg-amber-500/20 text-amber-100", text: "Signed up on Facebook but never finished registering. Checking them in registers them now and emails their ticket." }
@@ -545,6 +663,49 @@ function Card({ look, busy, onCheckIn, onClose }: { look: Look; busy: boolean; o
         : look.validToday === false
           ? { cls: "bg-amber-500/20 text-amber-200", text: `Registered for ${p.passDays}, not today. They can still come in.` }
           : { cls: "bg-white/10 text-white/75", text: `Pass: ${p.passDays}` };
+  // at a breakout's door: only those who booked a place in it
+  if (place !== "hall") {
+    const booked = !p.lead && look.breakout?.id === place && look.breakout.booked;
+    const other = look.breakout?.bookedFor && look.breakout.bookedFor !== place ? breakoutName(look.breakout.bookedFor) : "";
+    return (
+      <div className={`rounded-2xl border p-5 ${booked ? "border-white/15 bg-white/[0.04]" : "border-red-500/60 bg-red-950/40"}`}>
+        {p.ticket && <div className="font-mono text-[12px] text-white/50">{p.ticket}</div>}
+        <div className="mt-1 text-3xl font-black leading-tight">
+          {p.firstName} {p.lastName}
+        </div>
+        {!booked ? (
+          <div className="mt-4 rounded-lg bg-red-600/90 px-4 py-4 text-center">
+            <div className="text-4xl font-black">✕</div>
+            <div className="mt-1 text-xl font-black">Not booked for {breakoutName(place)}</div>
+            <div className="mt-1 text-[15px] text-white/90">
+              {p.lead ? "They never finished registering, so they have no breakout place." : other ? `Their place is in ${other}. Send them there.` : "They haven't booked a place in any breakout."}
+            </div>
+          </div>
+        ) : look.checkedIn ? (
+          <div className="mt-4 rounded-lg bg-amber-500/20 px-3 py-3 text-[15px] font-semibold text-amber-100">
+            Already checked in to {breakoutName(place)} at {time(look.checkedIn.at)}
+          </div>
+        ) : (
+          <div className="mt-3 rounded-lg bg-green-600/20 px-3 py-2 text-[15px] font-semibold text-green-200">✓ Booked a place in {breakoutName(place)}</div>
+        )}
+        {booked && !look.checkedIn ? (
+          <>
+            <button className="btn-gold mt-5 w-full py-4 text-[18px] font-black" disabled={busy} onClick={() => onCheckIn({ gender: "", top: "", bottom: "" })}>
+              {busy ? "Checking in…" : `Check in to ${breakoutName(place)} ✓`}
+            </button>
+            <button className="mt-3 w-full py-2 text-[14px] text-white/60 hover:text-white" onClick={onClose}>
+              Cancel
+            </button>
+          </>
+        ) : (
+          <button className="btn-gold mt-4 w-full py-3.5 text-[16px]" onClick={onClose}>
+            Next person
+          </button>
+        )}
+      </div>
+    );
+  }
+
   return (
     <div className="rounded-2xl border border-white/15 bg-white/[0.04] p-5">
       <div className="font-mono text-[12px] text-white/50">{p.ticket}</div>
@@ -553,10 +714,11 @@ function Card({ look, busy, onCheckIn, onClose }: { look: Look; busy: boolean; o
       </div>
       <div className={`mt-3 rounded-lg px-3 py-2 text-[14px] ${status.cls}`}>{status.text}</div>
       {company && <div className="mt-2 text-[14px] text-white/75">Coming with {company}</div>}
+      {earlier.length > 0 && <div className="mt-2 text-[14px] text-white/75">Checked in today already for {earlier.join(", ")}</div>}
 
       {look.checkedIn ? (
         <>
-          <div className="mt-4 rounded-lg bg-amber-500/20 px-3 py-3 text-[15px] font-semibold text-amber-100">Already checked in today at {time(look.checkedIn.at)}</div>
+          <div className="mt-4 rounded-lg bg-amber-500/20 px-3 py-3 text-[15px] font-semibold text-amber-100">Already checked in for {sessionName(look.session ?? session)} at {time(look.checkedIn.at)}</div>
           <button className="btn-gold mt-4 w-full py-3.5 text-[16px]" onClick={onClose}>
             Next person
           </button>
@@ -578,7 +740,7 @@ function Card({ look, busy, onCheckIn, onClose }: { look: Look; busy: boolean; o
           <Swatches title="Top" list={TOPS} value={top} onChange={setTop} />
           <Swatches title="Bottom" list={BOTTOMS} value={bottom} onChange={setBottom} />
           <button className="btn-gold mt-5 w-full py-4 text-[18px] font-black" disabled={busy} onClick={() => onCheckIn({ gender, top, bottom })}>
-            {busy ? (p.lead ? "Registering…" : "Checking in…") : p.lead ? "Register & check in ✓" : "Check in ✓"}
+            {busy ? (p.lead ? "Registering…" : "Checking in…") : p.lead ? `Register & check in · ${sessionName(session)} ✓` : `Check in · ${sessionName(session)} ✓`}
           </button>
           <button className="mt-3 w-full py-2 text-[14px] text-white/60 hover:text-white" onClick={onClose}>
             Cancel

@@ -35,3 +35,19 @@ export const readTicket = (v: string) => {
   const m = v.toUpperCase().replace(/[^A-Z0-9]/g, "").match(/^TF26([A-Z0-9]{4})([A-Z0-9]{4})$/);
   return m ? `TF26-${m[1]}-${m[2]}` : null;
 };
+
+/**
+ * The sessions of a Feast day. Someone is checked in once per session; the registrar's phone picks
+ * the session by the time in Lagos (before noon, before 4 pm, after), and the registrar can change it.
+ */
+export const SESSIONS = [
+  { id: "morning", label: "Morning" },
+  { id: "afternoon", label: "Afternoon" },
+  { id: "evening", label: "Evening" },
+] as const;
+export type SessionId = (typeof SESSIONS)[number]["id"];
+export const sessionNow = (): SessionId => {
+  const h = Number(new Intl.DateTimeFormat("en-GB", { timeZone: "Africa/Lagos", hour: "numeric", hourCycle: "h23" }).format(new Date()));
+  return h < 12 ? "morning" : h < 16 ? "afternoon" : "evening";
+};
+export const sessionOf = (v: unknown): SessionId => SESSIONS.find((s) => s.id === v)?.id ?? sessionNow();
