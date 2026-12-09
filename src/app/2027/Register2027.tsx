@@ -119,9 +119,9 @@ export default function Register2027() {
       {/* the logos across the top: The Feast at the far left, The New at the far right */}
       <nav className={`mx-auto flex w-full max-w-5xl items-center justify-between px-1 py-2 transition duration-1000 ${shown ? "opacity-100" : "opacity-0"}`}>
         {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img src="/brand/the-feast-white.png" alt="The Feast" width={474} height={169} className="h-9 w-auto sm:h-11" />
+        <img src="/brand/the-feast-white.png" alt="The Feast" width={474} height={169} className="h-7 w-auto sm:h-9" />
         {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img src="/brand/the-new-white.png" alt="The New" width={480} height={397} className="h-10 w-auto sm:h-12" />
+        <img src="/brand/the-new-white.png" alt="The New" width={480} height={397} className="h-8 w-auto sm:h-10" />
       </nav>
       <header className={`mx-auto mt-6 w-fit text-center transition duration-1000 ${shown ? "scale-100 opacity-100" : "scale-90 opacity-0"}`}>
         <h1 className="text-4xl font-black tracking-tight text-blue-600 sm:text-5xl">THE FEAST 2027</h1>
