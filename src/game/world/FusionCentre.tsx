@@ -2071,17 +2071,12 @@ function HallLights() {
  * U-shaped gallery round the other three walls. You come in on the audience's left.
  */
 function Interior({ mats }: { mats: Mats }) {
-  const posters = useTexture([
-    "/posters/shola.jpg",
-    "/posters/sunmisola.jpg",
-    "/posters/kaestrings.jpg",
-  ]);
-  posters.forEach((t) => {
-    t.colorSpace = THREE.SRGBColorSpace;
-    // the 3:4 posters fill the square side screens: keep the upper, face-and-title part
-    t.repeat.set(1, 0.75);
-    t.offset.set(0, 0.22);
-  });
+  // the full flier (The Torch, everyone at the table) on both side screens
+  const flier = useTexture("/posters/the-torch-flier.jpg");
+  flier.colorSpace = THREE.SRGBColorSpace;
+  // the 4:5 flier fills the square screens: its upper part, the title and the people
+  flier.repeat.set(1, 0.8);
+  flier.offset.set(0, 0.2);
   // floor chairs stand on the carpet (FOOT_Y, like the people sitting in them); the gallery's on its deck
   const chairs = useMemo(() => SEAT_LIST.map((p) => new THREE.Matrix4().makeTranslation(p.x, p.y || FOOT_Y, p.z)), []);
   const m = useMemo(
@@ -2174,9 +2169,9 @@ function Interior({ mats }: { mats: Mats }) {
       <LedArt />
       {/* the wide LED wall (its picture is HTML, placed by Venue) and a square screen at each end */}
       <Box x0={LED.x - LED.w / 2 - 0.25} x1={LED.x + LED.w / 2 + 0.25} y0={LED.y - LED.h / 2 - 0.25} y1={LED.y + LED.h / 2 + 0.25} z0={AUD.z0 + 0.15} z1={AUD.z0 + 0.4} mat={mats.black} />
-      {[-1, 1].map((side, i) => {
+      {[-1, 1].map((side) => {
         const x = LED.x + side * (LED.w / 2 + SIDE_SCREEN.gap + SIDE_SCREEN.size / 2);
-        const tex = posters[i === 0 ? 1 : 2];
+        const tex = flier;
         return (
           <group key={side} position={[x, LED.y, AUD.z0 + 0.45]}>
             <Box x0={-SIDE_SCREEN.size / 2 - 0.2} x1={SIDE_SCREEN.size / 2 + 0.2} y0={-SIDE_SCREEN.size / 2 - 0.2} y1={SIDE_SCREEN.size / 2 + 0.2} z0={-0.3} z1={-0.05} mat={mats.black} />

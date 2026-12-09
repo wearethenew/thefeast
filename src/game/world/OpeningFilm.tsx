@@ -263,8 +263,8 @@ export function DirectionSign({ st, s }: { st: Stream; s: number }) {
   );
 }
 
-/** An overhead billboard across the road with the three ministers' posters, on both faces. */
-const POSTERS = ["/posters/shola.jpg", "/posters/sunmisola.jpg", "/posters/kaestrings.jpg"];
+/** An overhead billboard across the road with the ministers' red fliers (4:5), on both faces. */
+const POSTERS = ["/posters/red/nathaniel.jpg", "/posters/red/sunmisola.jpg", "/posters/red/ministers.jpg", "/posters/red/godswill.jpg", "/posters/red/kaestrings.jpg"];
 if (typeof window !== "undefined") useTexture.preload(POSTERS);
 
 export function MinisterGantry({ st, s }: { st: Stream; s: number }) {
@@ -276,8 +276,9 @@ export function MinisterGantry({ st, s }: { st: Stream; s: number }) {
   const rot = Math.atan2(-p.dx, -p.dz);
   const half = p.half + 0.5;
   const W = Math.min(13, 2 * (half + 2.2));
-  const pw = (W - 0.6) / 3;
-  const ph = (pw * 4) / 3;
+  const n = POSTERS.length;
+  const pw = (W - 0.2 * n) / n;
+  const ph = (pw * 5) / 4;
   const bottom = 6.5;
   const cy = bottom + ph / 2;
   return (
@@ -299,7 +300,7 @@ export function MinisterGantry({ st, s }: { st: Stream; s: number }) {
       {[0, Math.PI].map((r) => (
         <group key={r} rotation-y={r} position-z={r ? -0.24 : 0}>
           {posters.map((t, i) => (
-            <mesh key={i} position={[(i - 1) * (pw + 0.1), cy, 0.01]}>
+            <mesh key={i} position={[(i - (n - 1) / 2) * (pw + 0.1), cy, 0.01]}>
               <planeGeometry args={[pw, ph]} />
               <meshBasicMaterial map={t} toneMapped={false} />
             </mesh>

@@ -3,7 +3,7 @@ import Register2027 from "./Register2027";
 
 export const metadata: Metadata = {
   title: "Register · The Feast 2027",
-  description: "The table is set for The Feast 2027, 10–12 December 2027. Register to save your seat.",
+  description: "The Feast 2027, 10th to 12th December, 2027. The table is set. Register to save your seat.",
 };
 
 export default function Page() {

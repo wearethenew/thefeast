@@ -1,10 +1,14 @@
 "use client";
 
 import { useState } from "react";
+import Intro from "./Intro";
 import { INSTALLATIONS } from "@/game/data/places";
-import { field, label, post } from "@/game/ui/Shell";
+import { field as baseField, label, post } from "@/game/ui/Shell";
 
-// thefeast.wearethenew.org/2027: register for The Feast 2027 (10–12 December 2027) to save your
+// 2027's colour: a deep blue (no theme yet)
+const field = baseField.replace("focus:border-gold", "focus:border-blue-600");
+
+// thefeast.wearethenew.org/2027: register for The Feast 2027 (10th to 12th December, 2027) to save your
 // seat. The same questions as 2026's form; no theme yet, so nothing of 2026's (The Torch) here.
 
 const DAYS = [
@@ -15,7 +19,7 @@ const DAYS = [
 const COUNTRIES = ["Nigeria", "United Kingdom", "United States", "Canada", "Ghana", "South Africa", "Kenya", "Ireland", "Germany", "United Arab Emirates", "Other"];
 
 const chip = (on: boolean) =>
-  `h-12 rounded-[2px] border px-3 text-[15px] font-semibold uppercase tracking-[0.02em] transition ${on ? "border-gold bg-gold text-black" : "border-white/20 bg-white/[0.06] text-white/85 hover:border-white/40"}`;
+  `h-12 rounded-[2px] border px-3 text-[15px] font-semibold uppercase tracking-[0.02em] transition ${on ? "border-blue-700 bg-blue-700 text-white" : "border-white/20 bg-white/[0.06] text-white/85 hover:border-white/40"}`;
 
 function YesNo({ title, on, setOn }: { title: string; on: boolean | null; setOn: (v: boolean) => void }) {
   return (
@@ -47,6 +51,8 @@ export default function Register2027() {
   const [teensCount, setTeensCount] = useState("");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
+  /** The curtains have opened: the page comes up. */
+  const [shown, setShown] = useState(false);
   const [done, setDone] = useState<{ ticket: string; when: string; qr: string; emailed: boolean } | null>(null);
 
   const up = (k: keyof typeof f) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => setF({ ...f, [k]: e.target.value });
@@ -97,14 +103,15 @@ export default function Register2027() {
   };
 
   return (
-    <main className="fixed inset-0 overflow-y-auto overscroll-contain bg-royal-deep px-3 pb-10 pt-8 text-white sm:px-6">
-      <header className="mx-auto w-fit text-center">
+    <main className="fixed inset-0 overflow-y-auto overscroll-contain bg-[#03081c] bg-[radial-gradient(ellipse_at_50%_0%,rgba(37,99,235,0.28),transparent_60%)] px-3 pb-10 pt-8 text-white sm:px-6">
+      <Intro onOpen={() => setShown(true)} />
+      <header className={`mx-auto w-fit text-center transition duration-1000 ${shown ? "scale-100 opacity-100" : "scale-90 opacity-0"}`}>
         <div className="text-[11px] tracking-[0.5em] text-white/70">THE NEW CHURCH</div>
-        <h1 className="gold-text mt-1 text-4xl font-black tracking-tight sm:text-5xl">THE FEAST 2027</h1>
-        <div className="mt-1 text-[13px] text-white/70">10–12 December 2027</div>
+        <h1 className="mt-1 text-blue-600 text-4xl font-black tracking-tight sm:text-5xl">THE FEAST 2027</h1>
+        <div className="mt-1 text-[13px] text-white/70">10th to 12th December, 2027</div>
       </header>
 
-      <div className="mx-auto mt-7 w-full max-w-lg rounded-2xl border border-white/10 bg-black/40 p-5 sm:p-6">
+      <div className={`mx-auto mt-7 w-full max-w-lg rounded-2xl border border-white/10 bg-black/40 p-5 transition delay-300 duration-700 sm:p-6 ${shown ? "translate-y-0 opacity-100" : "translate-y-8 opacity-0"}`}>
         {done ? (
           <div className="text-center">
             <div className="text-5xl">🍽️</div>
@@ -122,7 +129,7 @@ export default function Register2027() {
           <form onSubmit={submit} className="space-y-3">
             <div className="mb-1">
               <h2 className="text-2xl font-black leading-tight">Register to save your seat</h2>
-              <p className="mt-1 text-[14px] text-white/70">The table is set for The Feast 2027. Save your seat for 10–12 December 2027.</p>
+              <p className="mt-1 text-[14px] text-white/70">The table is set. Save your seat for December 2027.</p>
             </div>
             <div className="grid grid-cols-2 gap-2.5">
               <div>
@@ -227,10 +234,9 @@ export default function Register2027() {
             )}
             <div className="sticky -bottom-5 -mx-5 -mb-5 border-t border-white/10 bg-black/90 px-5 pb-5 pt-3 backdrop-blur sm:-bottom-6 sm:-mx-6 sm:-mb-6 sm:px-6 sm:pb-6">
               {err && <div className="mb-2 text-xs text-red-300">{err}</div>}
-              <button className="btn-gold w-full py-3.5 text-[15px] disabled:cursor-not-allowed disabled:opacity-40" disabled={busy || !ready}>
+              <button className="w-full rounded-[2px] bg-blue-700 py-3.5 text-[15px] font-bold uppercase tracking-wide text-white transition hover:bg-blue-600 disabled:cursor-not-allowed disabled:opacity-40" disabled={busy || !ready}>
                 {busy ? "Saving your seat…" : "Save my seat"}
               </button>
-              {!ready && <div className="mt-1.5 text-center text-[11px] text-white/55">Answer every question to save your seat</div>}
             </div>
           </form>
         )}

@@ -21,9 +21,10 @@ function loadImage(src: string) {
 
 function bg(g: CanvasRenderingContext2D, W: number, H: number) {
   const grad = g.createLinearGradient(0, 0, W, H);
-  grad.addColorStop(0, "#0a1f8f");
-  grad.addColorStop(0.55, "#1c46d8");
-  grad.addColorStop(1, "#071460");
+  // the red of the 2026 fliers
+  grad.addColorStop(0, "#5c0612");
+  grad.addColorStop(0.55, "#c8142e");
+  grad.addColorStop(1, "#3a020a");
   g.fillStyle = grad;
   g.fillRect(0, 0, W, H);
   // warm flare, like the posters
@@ -75,17 +76,13 @@ async function draw(kind: ArtKind) {
     g.font = `700 ${wide ? 40 : 42}px ${F}`;
     g.fillText("THE FEAST 2026 · DEC 11–13 · THE FUSION CENTRE, OGBA", W / 2, H - (wide ? 60 : 90));
   } else if (kind === "feast-wide") {
-    const posters = await Promise.all(["/posters/shola.jpg", "/posters/sunmisola.jpg", "/posters/kaestrings.jpg"].map(loadImage));
-    // three minister cut-outs on the right, title on the left
+    const posters = await Promise.all(["/posters/red/ministers.jpg", "/posters/red/nathaniel.jpg", "/posters/red/godswill.jpg"].map(loadImage));
+    // three of the red fliers on the right (their middle, full height), title on the left
+    const pw = 390;
     posters.forEach((p, i) => {
-      const w = 420;
-      const x = W - (3 - i) * (w - 40) - 30;
-      g.save();
-      g.beginPath();
-      g.rect(x, 0, w - 50, H);
-      g.clip();
-      g.drawImage(p, 0, p.height * 0.28, p.width, p.height * 0.72, x - 60, 40, (p.width / p.height) * (H - 40) * 1.4, (H - 40) * 1.4 * 0.72);
-      g.restore();
+      const x = W - (3 - i) * (pw + 12) - 20;
+      const sw = p.height * (pw / H);
+      g.drawImage(p, (p.width - sw) / 2, 0, sw, p.height, x, 0, pw, H);
     });
     g.textAlign = "left";
     g.fillStyle = "#ffffff";

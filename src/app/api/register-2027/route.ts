@@ -6,7 +6,7 @@ import { ticketId } from "@/server/register";
 import { save } from "@/server/storage";
 import { bad, clean, isEmail } from "@/server/validate";
 
-// Registration for The Feast 2027 (10–12 December 2027), from /2027: the same questions as 2026's
+// Registration for The Feast 2027 (10th to 12th December, 2027), from /2027: the same questions as 2026's
 // form, kept in their own tab of the sheet (Registrations 2027) with TF27- tickets, so nothing about
 // 2026 (its passes, the door, the hall) ever sees them.
 
@@ -81,10 +81,10 @@ export async function POST(req: Request) {
   if (emailed) {
     const how = attendance === "online" ? "You're joining online." : `You're with us onsite: ${when}.`;
     const subject = `${firstName}, your seat at The Feast 2027 is saved`;
-    const text = `Hello ${firstName},\n\nYour seat at the table is saved! You're registered for The Feast 2027, 10–12 December 2027. ${how}\n\nYour ticket ID: ${ticket}\n\nCome hungry. There's a feast prepared for you.\n\nWith love,\nThe New Church`;
+    const text = `Hello ${firstName},\n\nYour seat at the table is saved! You're registered for The Feast 2027, 10th to 12th December, 2027. ${how}\n\nYour ticket ID: ${ticket}\n\nCome hungry. There's a feast prepared for you.\n\nWith love,\nThe New Church`;
     const html = `<div style="font-family:Arial,Helvetica,sans-serif;max-width:520px;margin:0 auto;color:#242424;line-height:1.5;font-size:15px">
   <p>Hello ${esc(firstName)},</p>
-  <p><b>Your seat at the table is saved!</b> You're registered for <b>The Feast 2027</b>, 10–12 December 2027. ${esc(how)}</p>
+  <p><b>Your seat at the table is saved!</b> You're registered for <b>The Feast 2027</b>, 10th to 12th December, 2027. ${esc(how)}</p>
   <div style="text-align:center;margin:24px 0;padding:16px 0;border-top:1px solid #d6d6d6;border-bottom:1px solid #d6d6d6">
     <img src="cid:ticket-qr" width="180" height="180" alt="QR code ${esc(ticket)}" style="display:block;margin:0 auto 8px"/>
     <div style="font-family:ui-monospace,'Courier New',monospace;font-size:20px;font-weight:600">${esc(ticket)}</div>
