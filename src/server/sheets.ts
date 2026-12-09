@@ -40,8 +40,18 @@ async function accessToken() {
   return token.value;
 }
 
-async function call(path: string, init: RequestInit = {}) {
-  const res = await fetch(`${API}/${process.env.GOOGLE_SHEET_ID}${path}`, {
+/**
+ * A tab of another spreadsheet (The Feast 2027's): "<spreadsheet id>::<tab>". A plain tab name is
+ * one of the main spreadsheet's (GOOGLE_SHEET_ID).
+ */
+export const inSheet = (spreadsheet: string, tab: string) => `${spreadsheet}::${tab}`;
+function where(tab: string) {
+  const i = tab.indexOf("::");
+  return i < 0 ? { id: process.env.GOOGLE_SHEET_ID ?? "", name: tab } : { id: tab.slice(0, i), name: tab.slice(i + 2) };
+}
+
+async function call(path: string, init: RequestInit = {}, spreadsheet = process.env.GOOGLE_SHEET_ID) {
+  const res = await fetch(`${API}/${spreadsheet}${path}`, {
     ...init,
     headers: { Authorization: `Bearer ${await accessToken()}`, "Content-Type": "application/json", ...(init.headers ?? {}) },
     // (a connection that died never answers: given up on, so the read is tried again)
@@ -65,18 +75,19 @@ const known = new Map<string, string[]>();
 async function ensureTab(tab: string, headers: string[]) {
   const seen = known.get(tab);
   if (seen && headers.every((h) => seen.includes(h))) return seen;
-  const meta = (await call("?fields=sheets.properties.title")) as { sheets: { properties: { title: string } }[] };
+  const { id, name } = where(tab);
+  const meta = (await call("?fields=sheets.properties.title", {}, id)) as { sheets: { properties: { title: string } }[] };
   let cols: string[];
-  if (!meta.sheets.some((s) => s.properties.title === tab)) {
-    await call(":batchUpdate", { method: "POST", body: JSON.stringify({ requests: [{ addSheet: { properties: { title: tab } } }] }) });
-    await call(`/values/${encodeURIComponent(tab)}!A1:append?valueInputOption=RAW`, { method: "POST", body: JSON.stringify({ values: [headers] }) });
+  if (!meta.sheets.some((s) => s.properties.title === name)) {
+    await call(":batchUpdate", { method: "POST", body: JSON.stringify({ requests: [{ addSheet: { properties: { title: name } } }] }) }, id);
+    await call(`/values/${encodeURIComponent(name)}!A1:append?valueInputOption=RAW`, { method: "POST", body: JSON.stringify({ values: [headers] }) }, id);
     cols = headers;
   } else {
-    const head = (await call(`/values/${encodeURIComponent(tab)}!1:1`)) as { values?: string[][] };
+    const head = (await call(`/values/${encodeURIComponent(name)}!1:1`, {}, id)) as { values?: string[][] };
     const have = head.values?.[0] ?? [];
     const missing = headers.filter((h) => !have.includes(h));
     if (missing.length)
-      await call(`/values/${encodeURIComponent(`${tab}!${colLetter(have.length)}1`)}?valueInputOption=RAW`, { method: "PUT", body: JSON.stringify({ values: [missing] }) });
+      await call(`/values/${encodeURIComponent(`${name}!${colLetter(have.length)}1`)}?valueInputOption=RAW`, { method: "PUT", body: JSON.stringify({ values: [missing] }) }, id);
     cols = [...have, ...missing];
   }
   known.set(tab, cols);
@@ -95,7 +106,8 @@ const cell = (v: unknown) => (v == null ? "" : typeof v === "object" ? JSON.stri
 export async function appendRow(tab: string, headers: string[], row: Record<string, unknown>) {
   const cols = await ensureTab(tab, headers);
   const values = [cols.map((h) => cell(headers.includes(h) ? row[h] : null))];
-  const res = (await call(`/values/${encodeURIComponent(tab)}!A1:append?valueInputOption=RAW&insertDataOption=INSERT_ROWS`, { method: "POST", body: JSON.stringify({ values }) })) as {
+  const { id, name } = where(tab);
+  const res = (await call(`/values/${encodeURIComponent(name)}!A1:append?valueInputOption=RAW&insertDataOption=INSERT_ROWS`, { method: "POST", body: JSON.stringify({ values }) }, id)) as {
     updates?: { updatedRange?: string };
   };
   const m = res.updates?.updatedRange?.match(/![A-Z]+(\d+)/);
@@ -110,15 +122,17 @@ export async function appendRow(tab: string, headers: string[], row: Record<stri
 export async function updateCells(tab: string, headers: string[], at: number, values: Record<string, unknown>) {
   if (at < 2) return;
   const cols = await ensureTab(tab, headers);
+  const { id, name } = where(tab);
   const data = Object.entries(values)
     .filter(([h]) => cols.includes(h))
-    .map(([h, v]) => ({ range: `${tab}!${colLetter(cols.indexOf(h))}${at}`, values: [[cell(v)]] }));
-  if (data.length) await call("/values:batchUpdate", { method: "POST", body: JSON.stringify({ valueInputOption: "RAW", data }) });
+    .map(([h, v]) => ({ range: `${name}!${colLetter(cols.indexOf(h))}${at}`, values: [[cell(v)]] }));
+  if (data.length) await call("/values:batchUpdate", { method: "POST", body: JSON.stringify({ valueInputOption: "RAW", data }) }, id);
 }
 
 /** Every row of a tab, as { header: value }; throws when Google can't be reached or says no. */
 export async function readRowsOrThrow(tab: string): Promise<Record<string, string>[]> {
-  const data = (await call(`/values/${encodeURIComponent(tab)}`)) as { values?: string[][] };
+  const { id, name } = where(tab);
+  const data = (await call(`/values/${encodeURIComponent(name)}`, {}, id)) as { values?: string[][] };
   const [head = [], ...rows] = data.values ?? [];
   return rows.map((r) => Object.fromEntries(head.map((h, i) => [h, r[i] ?? ""])));
 }
@@ -126,7 +140,8 @@ export async function readRowsOrThrow(tab: string): Promise<Record<string, strin
 /** Every row of a tab, as { header: value } (none, when the sheet can't be read). */
 export async function readRows(tab: string): Promise<Record<string, string>[]> {
   try {
-    const data = (await call(`/values/${encodeURIComponent(tab)}`)) as { values?: string[][] };
+    const { id, name } = where(tab);
+    const data = (await call(`/values/${encodeURIComponent(name)}`, {}, id)) as { values?: string[][] };
     const [head = [], ...rows] = data.values ?? [];
     return rows.map((r) => Object.fromEntries(head.map((h, i) => [h, r[i] ?? ""])));
   } catch {
@@ -137,11 +152,12 @@ export async function readRows(tab: string): Promise<Record<string, string>[]> {
 /** Every value in one column of a tab (by header name), without the header. */
 export async function readColumn(tab: string, header: string): Promise<string[]> {
   try {
-    const head = (await call(`/values/${encodeURIComponent(tab)}!1:1`)) as { values?: string[][] };
+    const { id, name } = where(tab);
+    const head = (await call(`/values/${encodeURIComponent(name)}!1:1`, {}, id)) as { values?: string[][] };
     const col = head.values?.[0]?.indexOf(header) ?? -1;
     if (col < 0) return [];
     const letter = colLetter(col);
-    const data = (await call(`/values/${encodeURIComponent(tab)}!${letter}2:${letter}`)) as { values?: string[][] };
+    const data = (await call(`/values/${encodeURIComponent(name)}!${letter}2:${letter}`, {}, id)) as { values?: string[][] };
     return (data.values ?? []).map((r) => r[0] ?? "");
   } catch {
     return [];

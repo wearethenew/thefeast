@@ -3,7 +3,7 @@ import { appendFile, mkdir, readFile } from "node:fs/promises";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
 import { getStore } from "@netlify/blobs";
-import { appendRow, readRowsOrThrow, readColumn, readRows, sheetsConfigured, updateCells } from "./sheets";
+import { appendRow, inSheet, readRowsOrThrow, readColumn, readRows, sheetsConfigured, updateCells } from "./sheets";
 
 // Where Feast entries go, in order of preference:
 //  1. Google Sheets (GOOGLE_SHEET_ID + service account): one tab per table, see sheets.ts.
@@ -15,6 +15,9 @@ import { appendRow, readRowsOrThrow, readColumn, readRows, sheetsConfigured, upd
 /** Every kind of entry, its tab name in the sheet and its columns (in order). */
 export const TABLES = {
   registrations: { tab: "Registrations", headers: ["created_at", "first_name", "last_name", "email", "phone", "country", "referral_code", "referred_by", "emailed", "attendance", "days", "with_kids", "kids_ages", "with_teens", "kids_count", "teens_count", "ticket_id", "church_member", "first_time", "installation"] },
+  // The Feast 2027 (10–12 Dec 2027, /2027): in its own spreadsheet (GOOGLE_SHEET_ID_2027, shared with
+  // the same service account), so a 2027 registration is never a 2026 pass
+  registrations2027: { tab: inSheet(process.env.GOOGLE_SHEET_ID_2027 || "1n07R5A1_ySM4ahBcEHwRBAk1GbriQ88xrRlBjMZJzaY", "Registrations"), headers: ["created_at", "first_name", "last_name", "email", "phone", "country", "emailed", "attendance", "days", "with_kids", "kids_ages", "with_teens", "kids_count", "teens_count", "ticket_id", "church_member", "first_time", "installation"] },
   merch: { tab: "Merch", headers: ["created_at", "name", "email", "phone", "item", "size", "quantity", "total", "notes", "color", "design"] },
   games: { tab: "Games", headers: ["created_at", "game", "answer", "guesses", "won", "seconds"] },
   winners: { tab: "Winners", headers: ["created_at", "game", "answer", "guesses", "name", "email", "phone"] },

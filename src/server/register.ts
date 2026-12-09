@@ -15,12 +15,15 @@ export async function referralCode(firstName: string) {
   for (let n = 1123; ; n++) if (!taken.has(stem + n)) return stem + n;
 }
 
-/** The check-in pass: TF26-XXXX-XXXX (no 0/O/1/I to misread), unique, good for all three days. */
-export async function ticketId() {
+/**
+ * The check-in pass: TF26-XXXX-XXXX (no 0/O/1/I to misread), unique, good for all three days.
+ * For The Feast 2027: TF27-…, unique among the 2027 registrations.
+ */
+export async function ticketId(year: 2026 | 2027 = 2026) {
   const abc = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
-  const taken = new Set(await column("registrations", "ticket_id"));
+  const taken = new Set(await column(year === 2027 ? "registrations2027" : "registrations", "ticket_id"));
   for (;;) {
-    let id = "TF26-";
+    let id = year === 2027 ? "TF27-" : "TF26-";
     for (let i = 0; i < 8; i++) id += (i === 4 ? "-" : "") + abc[randomInt(abc.length)];
     if (!taken.has(id)) return id;
   }
