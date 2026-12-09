@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Intro from "./Intro";
 import { INSTALLATIONS } from "@/game/data/places";
 import { field as baseField, label, post } from "@/game/ui/Shell";
@@ -46,6 +46,33 @@ export default function Register2027() {
   const [days, setDays] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
+  /** Registered for 2026 on this phone: their answers filled in from it (their first name). */
+  const [back, setBack] = useState("");
+  useEffect(() => {
+    let ticket = "";
+    try {
+      ticket = (JSON.parse(localStorage.getItem("torch:registration") ?? "null") as { ticket?: string } | null)?.ticket ?? "";
+    } catch {}
+    if (!/^TF26-/.test(ticket)) return;
+    post("/api/register-2027", { action: "prefill", ticket })
+      .then((r: { firstName: string; lastName: string; email: string; phone: string; country: string; member: boolean | null; installation: string; attendance: "onsite" | "online" | null; days: string[] }) => {
+        setF((v) => ({
+          firstName: v.firstName || r.firstName,
+          lastName: v.lastName || r.lastName,
+          email: v.email || r.email,
+          phone: v.phone || r.phone,
+          country: COUNTRIES.includes(r.country) ? r.country : v.country,
+        }));
+        if (r.member !== null) setMember((v) => v ?? r.member);
+        if (r.member && INSTALLATIONS.some((i) => i.name === r.installation)) setInstallation((v) => v || r.installation);
+        // they're with us in 2026: not their first Feast
+        setFirstTime((v) => v ?? false);
+        if (r.attendance) setAttendance((v) => v ?? r.attendance);
+        if (r.days.length) setDays((v) => (v.length ? v : r.days));
+        setBack(r.firstName || "friend");
+      })
+      .catch(() => {});
+  }, []);
   /** The curtains have opened: the page comes up. */
   const [shown, setShown] = useState(false);
   const [done, setDone] = useState<{ ticket: string; when: string; qr: string; emailed: boolean } | null>(null);
@@ -87,19 +114,18 @@ export default function Register2027() {
   };
 
   return (
-    <main className="fixed inset-0 overflow-y-auto overscroll-contain bg-[#03081c] bg-[radial-gradient(ellipse_at_50%_0%,rgba(37,99,235,0.28),transparent_60%)] px-3 pb-10 pt-8 text-white sm:px-6">
+    <main className="fixed inset-0 overflow-y-auto overscroll-contain bg-[#03081c] bg-[radial-gradient(ellipse_at_50%_0%,rgba(37,99,235,0.28),transparent_60%)] px-3 pb-10 pt-3 text-white sm:px-6">
       <Intro onOpen={() => setShown(true)} />
-      <header className={`mx-auto w-fit text-center transition duration-1000 ${shown ? "scale-100 opacity-100" : "scale-90 opacity-0"}`}>
-        {/* The New and The Feast: their logos, white on the blue */}
+      {/* the logos across the top: The Feast at the far left, The New at the far right */}
+      <nav className={`mx-auto flex w-full max-w-5xl items-center justify-between px-1 py-2 transition duration-1000 ${shown ? "opacity-100" : "opacity-0"}`}>
         {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img src="/brand/the-new-white.png" alt="The New" width={480} height={397} className="mx-auto h-12 w-auto sm:h-14" />
-        <h1 className="mt-6">
-          <span className="sr-only">The Feast 2027</span>
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src="/brand/the-feast-white.png" alt="" width={474} height={169} className="mx-auto h-16 w-auto sm:h-20" />
-          <span aria-hidden className="mt-1 block text-4xl font-black tracking-[0.2em] text-blue-600 sm:text-5xl">2027</span>
-        </h1>
-        <div className="mt-2 text-[13px] text-white/70">10th to 12th December, 2027</div>
+        <img src="/brand/the-feast-white.png" alt="The Feast" width={474} height={169} className="h-9 w-auto sm:h-11" />
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img src="/brand/the-new-white.png" alt="The New" width={480} height={397} className="h-10 w-auto sm:h-12" />
+      </nav>
+      <header className={`mx-auto mt-6 w-fit text-center transition duration-1000 ${shown ? "scale-100 opacity-100" : "scale-90 opacity-0"}`}>
+        <h1 className="text-4xl font-black tracking-tight text-blue-600 sm:text-5xl">THE FEAST 2027</h1>
+        <div className="mt-1 text-[13px] text-white/70">10th to 12th December, 2027</div>
       </header>
 
       <div className={`mx-auto mt-7 w-full max-w-lg rounded-2xl border border-white/10 bg-black/40 p-5 transition delay-300 duration-700 sm:p-6 ${shown ? "translate-y-0 opacity-100" : "translate-y-8 opacity-0"}`}>
@@ -118,10 +144,15 @@ export default function Register2027() {
           </div>
         ) : (
           <form onSubmit={submit} className="space-y-3">
-            <div className="mb-1">
+            <div className="mb-6">
               <h2 className="text-2xl font-black leading-tight">Register to save your seat</h2>
-              <p className="mt-1 text-[14px] text-white/70">The table is set. Save your seat for December 2027.</p>
+              <p className="mt-1.5 text-[14px] text-white/70">The table is set. Save your seat for December 2027.</p>
             </div>
+            {back && (
+              <div className="rounded-lg border border-blue-500/60 bg-blue-600/15 px-3 py-2.5 text-[14px] text-white/90">
+                Welcome back, {back}! We&apos;ve filled this in from your 2026 registration. Check it, add anything missing, then tap <b>Save my seat</b>.
+              </div>
+            )}
             <div className="grid grid-cols-2 gap-2.5">
               <div>
                 <label className={label}>First name</label>

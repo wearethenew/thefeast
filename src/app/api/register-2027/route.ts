@@ -2,6 +2,7 @@ import QRCode from "qrcode";
 import { after } from "next/server";
 import { INSTALLATIONS } from "@/game/data/places";
 import { emailConfigured, sendEmail } from "@/server/email";
+import { findGuest } from "@/server/guests";
 import { ticketId } from "@/server/register";
 import { save } from "@/server/storage";
 import { bad, clean, isEmail } from "@/server/validate";
@@ -18,9 +19,38 @@ const DAYS = [
 
 const esc = (v: string) => v.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
 
+/**
+ * Someone registered for 2026 on this phone: their 2026 answers, by their 2026 ticket (kept on the
+ * phone: it's their pass, not something anyone could guess), so the 2027 form is filled in for them.
+ */
+async function prefill(raw: unknown) {
+  const m = clean(raw, 40).toUpperCase().replace(/[^A-Z0-9]/g, "").match(/^TF26([A-Z0-9]{4})([A-Z0-9]{4})$/);
+  if (!m) return bad("Not a 2026 ticket");
+  const r = await findGuest(`TF26-${m[1]}-${m[2]}`).catch(() => undefined);
+  if (!r) return bad("Not found", 404);
+  const yes = (v: unknown) => (/^true$/i.test(String(v)) ? true : /^false$/i.test(String(v)) ? false : null);
+  const attendance = String(r.attendance) === "online" ? "online" : String(r.attendance) === "onsite" ? "onsite" : null;
+  const days = String(r.days ?? "")
+    .split(/[,\s]+/)
+    .filter((d) => DAYS.some((x) => x.id === d));
+  return Response.json({
+    ok: true,
+    firstName: String(r.first_name ?? ""),
+    lastName: String(r.last_name ?? ""),
+    email: String(r.email ?? ""),
+    phone: String(r.phone ?? ""),
+    country: String(r.country ?? ""),
+    member: yes(r.church_member),
+    installation: String(r.installation ?? ""),
+    attendance,
+    days: attendance === "onsite" ? days : [],
+  });
+}
+
 export async function POST(req: Request) {
   const body = await req.json().catch(() => null);
   if (!body) return bad("Invalid request");
+  if (body.action === "prefill") return prefill(body.ticket);
   const firstName = clean(body.firstName, 60).replace(/\s+/g, " ");
   const lastName = clean(body.lastName, 60).replace(/\s+/g, " ");
   const email = clean(body.email, 120).toLowerCase();
