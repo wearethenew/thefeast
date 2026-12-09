@@ -6,7 +6,7 @@ import { ticketId } from "@/server/register";
 import { save } from "@/server/storage";
 import { bad, clean, isEmail } from "@/server/validate";
 
-// Registration for The Feast 2027 (10th to 12th December, 2027), from /2027: the same questions as 2026's
+// Registration for The Feast 2027 (10th to 12th December, 2027), from /2027: 2026's questions (without kids and teenagers)
 // form, kept in their own tab of the sheet (Registrations 2027) with TF27- tickets, so nothing about
 // 2026 (its passes, the door, the hall) ever sees them.
 
@@ -15,12 +15,6 @@ const DAYS = [
   { id: "sat", name: "Saturday", date: "11 Dec" },
   { id: "sun", name: "Sunday", date: "12 Dec" },
 ];
-
-/** "Yes, how many?": 0 when not coming with any. */
-function howMany(v: unknown) {
-  const n = Math.floor(Number(v));
-  return Number.isFinite(n) ? Math.max(0, Math.min(20, n)) : 0;
-}
 
 const esc = (v: string) => v.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
 
@@ -46,12 +40,7 @@ export async function POST(req: Request) {
   const asked: string[] = Array.isArray(body.days) ? body.days.map(String) : [];
   const picked = attendance === "onsite" ? DAYS.filter((d) => asked.includes(d.id)) : [];
   if (attendance === "onsite" && !picked.length) return bad("Which days will you be with us?");
-  const kids = body.kids === true ? howMany(body.kidsCount) : 0;
-  const kidsAges = kids ? (Array.isArray(body.kidsAges) ? body.kidsAges : []).slice(0, kids).map((a: unknown) => Math.floor(Number(a))) : [];
-  if (body.kids === true && kids < 1) return bad("How many kids are coming with you?");
-  if (kids && (kidsAges.length < kids || kidsAges.some((a: number) => !(a >= 0 && a <= 12)))) return bad("Please add each kid's age (0 to 12)");
-  const teens = body.teens === true ? howMany(body.teensCount) : 0;
-  if (body.teens === true && teens < 1) return bad("How many teenagers are coming with you?");
+
 
   const when = attendance === "online" ? "online" : picked.map((d) => `${d.name} ${d.date}`).join(", ");
   const ticket = await ticketId(2027);
@@ -65,11 +54,6 @@ export async function POST(req: Request) {
     emailed,
     attendance,
     days: picked.map((d) => d.id).join(",") || null,
-    with_kids: kids > 0,
-    with_teens: teens > 0,
-    kids_count: kids,
-    kids_ages: kidsAges.join(", ") || null,
-    teens_count: teens,
     ticket_id: ticket,
     church_member: body.member,
     first_time: body.firstTime,
