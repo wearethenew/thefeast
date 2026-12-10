@@ -20,16 +20,13 @@ export async function POST(req: Request) {
   if (!r) return bad("We couldn't find that ticket ID. Check it against your confirmation email.", 404);
   const online = String(r.attendance) === "online";
   const firstName = String(r.first_name ?? "");
-  const lastName = String(r.last_name ?? "");
   const qr = await QRCode.toBuffer(ticket, { type: "png", width: 440, margin: 2, errorCorrectionLevel: "M", color: { dark: "#06134d", light: "#ffffff" } });
   return Response.json({
     ok: true,
     ticket,
     code: String(r.referral_code ?? ""),
+    // (only what's on the pass: never their email or phone, which anyone with the ticket would see)
     firstName,
-    name: [firstName, lastName].filter(Boolean).join(" "),
-    email: String(r.email ?? ""),
-    phone: String(r.phone ?? ""),
     online,
     passDays: online ? "Online" : daysPass(pickedDays(r.days)),
     qr: "data:image/png;base64," + qr.toString("base64"),

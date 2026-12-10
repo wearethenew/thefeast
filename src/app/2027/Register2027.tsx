@@ -48,6 +48,8 @@ export default function Register2027() {
   const [err, setErr] = useState("");
   /** Registered for 2026 on this phone: their answers filled in from it (their first name). */
   const [back, setBack] = useState("");
+  /** Their 2026 ticket, and whether its email / phone can be used when those are left blank. */
+  const [from2026, setFrom2026] = useState<{ ticket: string; email: boolean; phone: boolean } | null>(null);
   useEffect(() => {
     let ticket = "";
     try {
@@ -55,12 +57,12 @@ export default function Register2027() {
     } catch {}
     if (!/^TF26-/.test(ticket)) return;
     post("/api/register-2027", { action: "prefill", ticket })
-      .then((r: { firstName: string; lastName: string; email: string; phone: string; country: string; member: boolean | null; installation: string; attendance: "onsite" | "online" | null; days: string[] }) => {
+      .then((r: { firstName: string; lastName: string; emailOnFile: boolean; phoneOnFile: boolean; country: string; member: boolean | null; installation: string; attendance: "onsite" | "online" | null; days: string[] }) => {
         setF((v) => ({
           firstName: v.firstName || r.firstName,
           lastName: v.lastName || r.lastName,
-          email: v.email || r.email,
-          phone: v.phone || r.phone,
+          email: v.email,
+          phone: v.phone,
           country: COUNTRIES.includes(r.country) ? r.country : v.country,
         }));
         if (r.member !== null) setMember((v) => v ?? r.member);
@@ -69,6 +71,7 @@ export default function Register2027() {
         setFirstTime((v) => v ?? false);
         if (r.attendance) setAttendance((v) => v ?? r.attendance);
         if (r.days.length) setDays((v) => (v.length ? v : r.days));
+        setFrom2026({ ticket, email: r.emailOnFile, phone: r.phoneOnFile });
         setBack(r.firstName || "friend");
       })
       .catch(() => {});
@@ -81,8 +84,8 @@ export default function Register2027() {
   const ready =
     !!f.firstName.trim() &&
     !!f.lastName.trim() &&
-    /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(f.email.trim()) &&
-    f.phone.replace(/\D/g, "").length >= 7 &&
+    (/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(f.email.trim()) || (!f.email.trim() && !!from2026?.email)) &&
+    (f.phone.replace(/\D/g, "").length >= 7 || (!f.phone.trim() && !!from2026?.phone)) &&
     member !== null &&
     (!member || !!installation) &&
     firstTime !== null &&
@@ -98,6 +101,7 @@ export default function Register2027() {
     try {
       const r = await post("/api/register-2027", {
         ...f,
+        from2026: from2026?.ticket,
         member,
         installation: member ? installation : "",
         firstTime,
@@ -135,7 +139,7 @@ export default function Register2027() {
             <h2 className="mt-3 text-2xl font-black">Your seat is saved!</h2>
             <p className="mt-2 text-[15px] text-white/80">
               You&apos;re registered for The Feast 2027{done.when ? (done.when === "online" ? ", joining online" : `: ${done.when}`) : ""}.
-              {done.emailed ? ` We've sent your ticket to ${f.email.trim()}.` : ""}
+              {done.emailed ? ` We've sent your ticket to ${f.email.trim() || "your email"}.` : ""}
             </p>
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img src={done.qr} alt={`QR code ${done.ticket}`} className="mx-auto mt-5 h-44 w-44 rounded-lg bg-white p-2" />
@@ -165,12 +169,12 @@ export default function Register2027() {
             </div>
             <div>
               <label className={label}>Email</label>
-              <input className={field} type="email" value={f.email} onChange={up("email")} autoComplete="email" required />
+              <input className={field} type="email" value={f.email} onChange={up("email")} autoComplete="email" required={!from2026?.email} placeholder={from2026?.email ? "Same as 2026 (or type a new one)" : undefined} />
             </div>
             <div className="grid grid-cols-2 gap-2.5">
               <div>
                 <label className={label}>Phone number</label>
-                <input className={field} type="tel" value={f.phone} onChange={up("phone")} autoComplete="tel" required />
+                <input className={field} type="tel" value={f.phone} onChange={up("phone")} autoComplete="tel" required={!from2026?.phone} placeholder={from2026?.phone ? "Same as 2026 (or type a new one)" : undefined} />
               </div>
               <div>
                 <label className={label}>Country</label>

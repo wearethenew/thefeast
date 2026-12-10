@@ -394,8 +394,9 @@ export function TentPanel({
                     method: "POST",
                     headers: { "Content-Type": "application/json" },
                     body: JSON.stringify({
+                      ticket: me.ticket,
                       name: me.name,
-                      contact: [me.email, me.phone, me.code].filter(Boolean).join(" · "),
+                      contact: me.code,
                       teams,
                     }),
                   }).catch(() => {});
@@ -476,7 +477,7 @@ function TestimonyPanel({ onClose }: { onClose: () => void }) {
                 await fetch("/api/testimony", {
                   method: "POST",
                   headers: { "Content-Type": "application/json" },
-                  body: JSON.stringify({ name: whoIs().name, text }),
+                  body: JSON.stringify({ ticket: whoIs().ticket, name: whoIs().name, text }),
                 }).catch(() => {});
                 setDone(true);
               }}

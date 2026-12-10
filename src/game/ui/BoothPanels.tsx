@@ -232,7 +232,7 @@ function WendPanel({ onClose }: { onClose: () => void }) {
       {won && (
         <div className="rounded-xl border border-white/10 bg-black/25 p-3">
           {claimed ? (
-            <p>🏆 Prize claimed! We&apos;ll be in touch at {claim.email} to sort out your prize.</p>
+            <p>🏆 Prize claimed! We&apos;ll be in touch at the email you registered with to sort out your prize.</p>
           ) : (
             <form
               onSubmit={async (e) => {
@@ -241,7 +241,7 @@ function WendPanel({ onClose }: { onClose: () => void }) {
                 // a prize goes to a torch-bearer
                 if (!registered) return setNeedTorch(true);
                 try {
-                  await post("/api/game", { answer, guesses: Math.min(tries, WEND_TRIES) || 1, won: true, claim: true, name: claim.name, email: claim.email, phone: claim.phone });
+                  await post("/api/game", { answer, guesses: Math.min(tries, WEND_TRIES) || 1, won: true, claim: true, ticket: claim.ticket, name: claim.name });
                   setClaimed(true);
                 } catch (x) {
                   setErr((x as Error).message);
@@ -251,7 +251,7 @@ function WendPanel({ onClose }: { onClose: () => void }) {
               <p className="font-bold">You connected every theme: {WEND_ANSWERS.map((a) => `${a.year} ${a.word}`).join(" · ")}. Claim your prize:</p>
               {registered && (
                 <div className="mt-2 text-[13px] text-white/70">
-                  Claiming as <b className="text-white">{claim.name}</b> · {claim.email}
+                  Claiming as <b className="text-white">{claim.name}</b>, with the email you registered with
                 </div>
               )}
               {err && <div className="mt-1 text-xs text-red-300">{err}</div>}

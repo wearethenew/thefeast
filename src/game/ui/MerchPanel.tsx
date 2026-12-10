@@ -41,7 +41,8 @@ export function MerchPanel({ onClose, standalone = false }: { onClose: () => voi
   // on the /merch page without a torch on this browser: your details typed in
   const [contact, setContact] = useDraft("merch:contact", { name: "", email: "", phone: "" });
   const typed = standalone && !registered;
-  const f = typed ? contact : whoIs();
+  // with a torch: their ticket (the server finds their email and phone by it), their first name
+  const f = typed ? { ...contact, ticket: "" } : { ...whoIs(), email: "", phone: "" };
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
   const [done, setDone] = useState(false);
@@ -56,7 +57,7 @@ export function MerchPanel({ onClose, standalone = false }: { onClose: () => voi
     setBusy(true);
     setErr("");
     try {
-      await post("/api/merch", { name: f.name, email: f.email, phone: f.phone, item: item.id, size, color: color.name, design: item.designs?.[design], quantity: qty });
+      await post("/api/merch", { ticket: f.ticket, name: f.name, email: f.email, phone: f.phone, item: item.id, size, color: color.name, design: item.designs?.[design], quantity: qty });
       setDone(true);
     } catch (x) {
       setErr((x as Error).message);
@@ -68,7 +69,7 @@ export function MerchPanel({ onClose, standalone = false }: { onClose: () => voi
     <Shell kicker="Feast Merch" title={done ? "Pre-order received 🙌" : "Pre-order your Feast merch"} onClose={onClose} wide>
       {done ? (
         <p>
-          Thanks {f.name.split(" ")[0]}! Your pre-order for {qty} × {item.name} ({item.designs ? `${item.designs[design]}, ` : ""}{color.name}{item.sizes.length > 1 ? `, ${size}` : ""}) is in. Pick it up at the Merch booth at The Feast 2026; we&apos;ll be in touch at {f.email}.
+          Thanks {f.name.split(" ")[0]}! Your pre-order for {qty} × {item.name} ({item.designs ? `${item.designs[design]}, ` : ""}{color.name}{item.sizes.length > 1 ? `, ${size}` : ""}) is in. Pick it up at the Merch booth at The Feast 2026; we&apos;ll be in touch at {f.email || "the email you registered with"}.
         </p>
       ) : (
         <form onSubmit={submit}>
@@ -159,7 +160,7 @@ export function MerchPanel({ onClose, standalone = false }: { onClose: () => voi
           )}
           {registered && (
             <div className="mt-3 text-[13px] text-white/70">
-              Pre-ordering as <b className="text-white">{f.name}</b> · {f.email}
+              Pre-ordering as <b className="text-white">{f.name}</b>, with the email and phone you registered with
             </div>
           )}
           {/* pinned to the bottom of the form, always in view */}

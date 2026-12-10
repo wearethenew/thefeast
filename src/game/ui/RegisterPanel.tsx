@@ -137,6 +137,30 @@ export function RegisterPanel({ onClose, standalone = false }: { onClose: () => 
   const [returning, setReturning] = useState(false);
   const [ticketIn, setTicketIn] = useState("");
   const [welcomeBack, setWelcomeBack] = useState<string | null>(null);
+  // a registrar (or a friend) signing someone else up on this phone: nothing about them is kept
+  // here (no torch on this phone), just their pass shown once; then the form's clear for the next
+  const [other, setOther] = useState(false);
+  const [otherName, setOtherName] = useState("");
+  const nextPerson = () => {
+    setF({ firstName: "", lastName: "", email: "", phone: "", country: "Nigeria" });
+    setMember(null);
+    setInstallation("");
+    setFirstTime(null);
+    setKids(null);
+    setTeens(null);
+    setKidsCount("");
+    setTeensCount("");
+    setKidsAges([]);
+    setAttendance(null);
+    setDays([]);
+    setErr("");
+    setFromLead(false);
+    setReturning(false);
+    setWelcomeBack(null);
+    setOther(true);
+    setOtherName("");
+    setDone(null);
+  };
   const [done, setDone] = useState<{ code: string; ticket?: string; qr?: string; emailed: boolean; days?: string; online?: boolean } | null>(already ? { ...already, emailed: false } : null);
   const up = (k: keyof typeof f) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => setF({ ...f, [k]: e.target.value });
   const chip = (on: boolean) => `h-12 rounded-[2px] border px-3 text-[15px] font-semibold uppercase tracking-[0.02em] transition ${on ? "border-gold bg-gold text-black" : "border-white/20 bg-white/[0.06] text-white/85 hover:border-white/40"}`;
@@ -178,8 +202,14 @@ export function RegisterPanel({ onClose, standalone = false }: { onClose: () => 
       setDone({ code: r.code, ticket: r.ticket, qr: r.qr, emailed: r.emailed, days: r.passDays, online: attendance === "online" });
       // tell the Meta Pixel a registration went through (it's on every page: components/MetaPixel)
       (window as unknown as { fbq?: (...a: unknown[]) => void }).fbq?.("track", "CompleteRegistration", { content_name: "The Feast 2026", status: attendance });
+      // someone else's registration: their pass shown here once, nothing kept on this phone
+      if (other) {
+        setOtherName(fullName);
+        setF((v) => ({ ...v, email: "", phone: "" }));
+        return;
+      }
       // your torch: carried from here on, and the Main Hall's doors open to you
-      register({ code: r.code, ticket: r.ticket, qr: r.qr, days: r.passDays, online: attendance === "online", firstName: f.firstName.trim(), name: fullName, email: f.email.trim(), phone: f.phone.trim(), at: Date.now() });
+      register({ code: r.code, ticket: r.ticket, qr: r.qr, days: r.passDays, online: attendance === "online", firstName: f.firstName.trim(), at: Date.now() });
     } catch (x) {
       setErr((x as Error).message);
     } finally {
@@ -194,7 +224,7 @@ export function RegisterPanel({ onClose, standalone = false }: { onClose: () => 
       const r = await post("/api/torch", { ticket: ticketIn });
       setDone({ code: r.code, ticket: r.ticket, qr: r.qr, emailed: false, days: r.passDays, online: r.online });
       setWelcomeBack(r.firstName || "");
-      register({ code: r.code, ticket: r.ticket, qr: r.qr, days: r.passDays, online: r.online, firstName: r.firstName, name: r.name, email: r.email, phone: r.phone, at: Date.now() });
+      register({ code: r.code, ticket: r.ticket, qr: r.qr, days: r.passDays, online: r.online, firstName: r.firstName, at: Date.now() });
     } catch (x) {
       setErr((x as Error).message);
     } finally {
@@ -202,8 +232,30 @@ export function RegisterPanel({ onClose, standalone = false }: { onClose: () => 
     }
   };
   return (
-    <Shell kicker="Get your Torch" title={done ? (welcomeBack !== null ? "Welcome back! 🔥" : "You've got your torch! 🔥") : returning ? "Registered already?" : "Register for The Feast 2026"} onClose={onClose}>
-      {done ? (
+    <Shell kicker="Get your Torch" title={done && otherName ? "Registered! ✅" : other && !done ? "Register someone else" : done ? (welcomeBack !== null ? "Welcome back! 🔥" : "You've got your torch! 🔥") : returning ? "Registered already?" : "Register for The Feast 2026"} onClose={onClose}>
+      {done && otherName ? (
+        <div>
+          <p>
+            <b>{otherName}</b> is registered for The Feast 2026: The Torch{done.emailed ? ", and their pass is on its way to their email" : ""}. Nothing about them is kept on this phone.
+          </p>
+          {done.ticket && (
+            <div className="mt-4 flex items-center gap-4 rounded bg-white p-3 text-black">
+              {done.qr && (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img src={done.qr} alt={`Check-in QR code ${done.ticket}`} className="h-28 w-28 shrink-0" />
+              )}
+              <div>
+                <div className="text-[10px] font-bold uppercase tracking-[0.2em]">Check-in pass · {done.days ?? "Fri · Sat · Sun"}</div>
+                <div className="mt-1 text-lg font-black tracking-wider">{done.ticket}</div>
+                <div className="mt-1 text-[11px] leading-snug">They can photograph this code, or show the one in their email at the gate.</div>
+              </div>
+            </div>
+          )}
+          <button className="btn-gold mt-4 w-full py-3 text-xs" onClick={nextPerson}>
+            Register the next person →
+          </button>
+        </div>
+      ) : done ? (
         <div>
           <p>
             {welcomeBack !== null
@@ -232,6 +284,9 @@ export function RegisterPanel({ onClose, standalone = false }: { onClose: () => 
               Copy
             </button>
           </div>
+          <button type="button" className="mt-3 w-full py-2 text-[12px] text-white/70 underline-offset-4 hover:underline" onClick={nextPerson}>
+            Registering someone else on this phone? →
+          </button>
           <p className="mt-3 text-[12px] text-white/70">Pass the torch: share your referral ID and point friends and family to thefeast.wearethenew.org.</p>
           {back && (
             <button className="btn-gold mt-4 w-full py-3 text-[14px]" onClick={() => set({ panel: back, torchReturn: null })}>
@@ -275,9 +330,18 @@ export function RegisterPanel({ onClose, standalone = false }: { onClose: () => 
         </form>
       ) : (
         <form onSubmit={submit} className="space-y-3">
-          <button type="button" className="w-full rounded-xl border border-gold/50 bg-gold/10 px-3 py-2.5 text-left text-[14px] font-semibold text-gold sm:text-[13px]" onClick={() => (setReturning(true), setErr(""))}>
-            Registered already? Get your torch with your ticket ID →
-          </button>
+          {!other && (
+            <button type="button" className="w-full rounded-xl border border-gold/50 bg-gold/10 px-3 py-2.5 text-left text-[14px] font-semibold text-gold sm:text-[13px]" onClick={() => (setReturning(true), setErr(""))}>
+              Registered already? Get your torch with your ticket ID →
+            </button>
+          )}
+          <label className={`flex cursor-pointer items-start gap-2.5 rounded-xl border px-3 py-2.5 text-[14px] sm:text-[13px] ${other ? "border-gold bg-gold/10" : "border-white/15 bg-white/[0.04]"}`}>
+            <input type="checkbox" className="mt-0.5 h-4 w-4 accent-[#d4a017]" checked={other} onChange={(e) => setOther(e.target.checked)} />
+            <span>
+              <b>I&apos;m registering someone else</b>
+              <span className="block text-white/70">Their details won&apos;t be kept on this phone. Their pass goes to their email.</span>
+            </span>
+          </label>
           <div className="rounded-xl border border-white/10 bg-black/25 p-3">
             <div className="eyebrow mb-1.5 text-[11px]">The Torch · Key details</div>
             {KEY_DETAILS.map((d) => (
@@ -367,9 +431,9 @@ export function RegisterPanel({ onClose, standalone = false }: { onClose: () => 
           <div className={`sticky ${standalone ? "bottom-0" : "-bottom-5 sm:-bottom-6"} -mx-5 -mb-5 border-t border-white/10 bg-black/90 px-5 pb-5 pt-3 backdrop-blur sm:-mx-6 sm:-mb-6 sm:px-6 sm:pb-6`}>
             {err && <div className="mb-2 text-xs text-red-300">{err}</div>}
             <button className="btn-gold w-full py-3.5 text-[15px] disabled:cursor-not-allowed disabled:opacity-40" disabled={busy || !ready}>
-              {busy ? "Registering…" : "Get your Torch 🔥"}
+              {busy ? "Registering…" : other ? "Register them ✓" : "Get your Torch 🔥"}
             </button>
-            {!ready && <div className="mt-1.5 text-center text-[11px] text-white/55">Answer every question to get your torch</div>}
+            {!ready && <div className="mt-1.5 text-center text-[11px] text-white/55">Answer every question to {other ? "register them" : "get your torch"}</div>}
           </div>
         </form>
       )}

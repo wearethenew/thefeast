@@ -2,7 +2,7 @@ import QRCode from "qrcode";
 import { after } from "next/server";
 import { INSTALLATIONS } from "@/game/data/places";
 import { emailConfigured, sendEmail } from "@/server/email";
-import { findGuest } from "@/server/guests";
+import { contactOf, findGuest } from "@/server/guests";
 import { ticketId } from "@/server/register";
 import { save } from "@/server/storage";
 import { bad, clean, isEmail } from "@/server/validate";
@@ -37,8 +37,10 @@ async function prefill(raw: unknown) {
     ok: true,
     firstName: String(r.first_name ?? ""),
     lastName: String(r.last_name ?? ""),
-    email: String(r.email ?? ""),
-    phone: String(r.phone ?? ""),
+    // their email and phone stay on the server (anyone with the ticket would see them): the form
+    // leaves them blank, and the 2026 ones are used when it's sent with them still blank
+    emailOnFile: isEmail(String(r.email ?? "").trim()),
+    phoneOnFile: String(r.phone ?? "").replace(/\D/g, "").length >= 7,
     country: String(r.country ?? ""),
     member: yes(r.church_member),
     installation: String(r.installation ?? ""),
@@ -53,8 +55,10 @@ export async function POST(req: Request) {
   if (body.action === "prefill") return prefill(body.ticket);
   const firstName = clean(body.firstName, 60).replace(/\s+/g, " ");
   const lastName = clean(body.lastName, 60).replace(/\s+/g, " ");
-  const email = clean(body.email, 120).toLowerCase();
-  const phone = clean(body.phone, 40);
+  // left blank by someone registered for 2026 on this phone: their 2026 email and phone
+  const was = !clean(body.email, 120) || !clean(body.phone, 40) ? await contactOf(body.from2026).catch(() => null) : null;
+  const email = (clean(body.email, 120) || was?.email || "").toLowerCase();
+  const phone = clean(body.phone, 40) || was?.phone || "";
   const country = clean(body.country, 60);
   if (!firstName) return bad("Please add your first name");
   if (!lastName) return bad("Please add your last name");

@@ -33,7 +33,7 @@ function useAddressSearch(q: string) {
  * link opens their journey from that address, riding in the same danfo as you.
  */
 export function InviteFriend({ onClose }: { onClose: () => void }) {
-  const me = useGame((s) => s.registered?.name ?? s.player.name);
+  const me = useGame((s) => s.registered?.firstName || s.player.name);
   // at the Fusion Centre the torch comes first: invites go out from a torch-bearer
   const torchFirst = useGame((s) => !s.registered && (s.stage === "venue" || s.stage === "title"));
   const [needTorch, setNeedTorch] = useState(false);

@@ -1,4 +1,5 @@
 import { MERCH, naira } from "@/game/data/merch";
+import { contactOf } from "@/server/guests";
 import { save } from "@/server/storage";
 import { bad, clean, isEmail } from "@/server/validate";
 
@@ -6,9 +7,11 @@ import { bad, clean, isEmail } from "@/server/validate";
 export async function POST(req: Request) {
   const body = await req.json().catch(() => null);
   if (!body) return bad("Invalid request");
-  const name = clean(body.name, 80);
-  const email = clean(body.email, 120).toLowerCase();
-  const phone = clean(body.phone, 40);
+  // a torch-bearer sends their ticket: their name, email and phone from the sheet
+  const me = await contactOf(body.ticket).catch(() => null);
+  const name = me?.name || clean(body.name, 80);
+  const email = me?.email || clean(body.email, 120).toLowerCase();
+  const phone = me?.phone || clean(body.phone, 40);
   const item = MERCH.find((m) => m.id === body.item);
   const size = clean(body.size, 20);
   const quantity = Math.max(1, Math.min(20, Math.floor(Number(body.quantity) || 1)));

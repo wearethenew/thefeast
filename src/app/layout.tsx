@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import localFont from "next/font/local";
 import "./globals.css";
+import { ForgetContact } from "@/components/ForgetContact";
 import { MetaPixel } from "@/components/MetaPixel";
 
 // The New's type (see The-New-App/brand.md): Manrope for text and UI, a bold serif for headings
@@ -25,6 +26,7 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
       <body className={`${manrope.variable} ${serif.variable} ${mono.variable} ${allura.variable} antialiased`}>
         {children}
         <MetaPixel />
+        <ForgetContact />
       </body>
     </html>
   );

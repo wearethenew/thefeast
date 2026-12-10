@@ -13,10 +13,13 @@ export function askForTorch(back: string | null) {
   useGame.getState().set({ torchReturn: back, panel: "register" });
 }
 
-/** What these forms send about the person: from their registration. */
+/**
+ * What these forms send about the person: their ticket (the server finds their name, email and
+ * phone in the sheet by it; those aren't kept on the phone) and first name.
+ */
 export function whoIs() {
   const r = useGame.getState().registered;
-  return { name: r?.name ?? r?.firstName ?? "", email: r?.email ?? "", phone: r?.phone ?? "", code: r?.code ?? "" };
+  return { ticket: r?.ticket ?? "", name: r?.firstName ?? "", code: r?.code ?? "" };
 }
 
 /** The note shown when someone tries to send a form without their torch. */

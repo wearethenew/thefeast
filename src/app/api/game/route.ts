@@ -1,4 +1,5 @@
 import { WEND_ANSWERS } from "@/game/data/wend";
+import { contactOf } from "@/server/guests";
 import { save } from "@/server/storage";
 import { bad, clean, isEmail } from "@/server/validate";
 
@@ -12,11 +13,13 @@ export async function POST(req: Request) {
   const won = !!body.won;
   if (body.claim) {
     if (!won) return bad("Only winners can claim");
-    const name = clean(body.name, 80);
-    const email = clean(body.email, 120).toLowerCase();
+    // a torch-bearer sends their ticket: their name, email and phone from the sheet
+    const me = await contactOf(body.ticket).catch(() => null);
+    const name = me?.name || clean(body.name, 80);
+    const email = me?.email || clean(body.email, 120).toLowerCase();
     if (name.length < 2) return bad("Please add your name");
     if (!isEmail(email)) return bad("Please add a valid email");
-    await save("winners", { game: "WEND", answer, guesses, name, email, phone: clean(body.phone, 40) || null });
+    await save("winners", { game: "WEND", answer, guesses, name, email, phone: me?.phone || clean(body.phone, 40) || null });
     return Response.json({ ok: true });
   }
   await save("games", { game: "WEND", answer, guesses, won, seconds: Math.max(0, Math.floor(Number(body.seconds) || 0)) });

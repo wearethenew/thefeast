@@ -82,3 +82,18 @@ export async function findGuest(ticket: string): Promise<Reg | null> {
   if (mem && Date.now() - mem.at < 3000) return null;
   return [...(await readSheet())].reverse().find((r) => same(r, t)) ?? null;
 }
+
+/**
+ * The name, email and phone on file for a 2026 ticket ("tf26 abcd efgh" and the like read as
+ * TF26-ABCD-EFGH), or null for no ticket / no such ticket. The website keeps only someone's ticket
+ * on their phone (not their email or phone number), so the forms on the site send the ticket and
+ * the details come from the sheet here; they're never sent back to the phone.
+ */
+export async function contactOf(raw: unknown): Promise<{ name: string; email: string; phone: string } | null> {
+  const m = String(raw ?? "").toUpperCase().replace(/[^A-Z0-9]/g, "").match(/^TF26([A-Z0-9]{4})([A-Z0-9]{4})$/);
+  if (!m) return null;
+  const r = await findGuest(`TF26-${m[1]}-${m[2]}`);
+  if (!r) return null;
+  const name = [r.first_name, r.last_name].map((v) => String(v ?? "").trim()).filter(Boolean).join(" ");
+  return { name, email: String(r.email ?? "").trim().toLowerCase(), phone: String(r.phone ?? "").trim() };
+}

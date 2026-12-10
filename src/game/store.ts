@@ -31,8 +31,15 @@ export type Telemetry = {
 export type VenueSpot = "gate" | "kiosk" | "court" | "walkway" | "hall" | "seat" | "breakout" | null;
 
 /** This browser's registration, kept in localStorage so the torch is still yours next visit. */
-/** Your registration on this browser: referral ID, check-in pass (and its QR image). */
-export type Registration = { code: string; firstName: string; at: number; ticket?: string; qr?: string; days?: string; online?: boolean; name?: string; email?: string; phone?: string };
+/**
+ * Your registration on this browser: referral ID, check-in pass (and its QR image), first name.
+ * Never your email, phone or full name: a registrar may sign people up on their own phone, so only
+ * what's on the pass stays on a device. Forms on the site send the ticket; the details come from
+ * the sheet on the server.
+ */
+export type Registration = { code: string; firstName: string; at: number; ticket?: string; qr?: string; days?: string; online?: boolean };
+/** Only what may stay on a device (older visits kept email/phone/name: dropped here). */
+const keep = (r: Registration): Registration => ({ code: r.code, firstName: r.firstName, at: r.at, ticket: r.ticket, qr: r.qr, days: r.days, online: r.online });
 const REG_KEY = "torch:registration";
 /** Female or male, picked at the bottom of the screen (female unless they've chosen): kept on this browser. */
 export const PLAYER_AVATARS = { f: "f11", m: "m04" } as const;
@@ -49,7 +56,11 @@ function savedAvatar(): string {
 function loadRegistration(): Registration | null {
   try {
     const raw = typeof window !== "undefined" ? localStorage.getItem(REG_KEY) : null;
-    return raw ? (JSON.parse(raw) as Registration) : null;
+    if (!raw) return null;
+    const r = keep(JSON.parse(raw) as Registration);
+    // an older visit kept their email, phone and full name here: rewritten without them
+    if (raw !== JSON.stringify(r)) localStorage.setItem(REG_KEY, JSON.stringify(r));
+    return r;
   } catch {
     return null;
   }
@@ -136,7 +147,8 @@ export const useGame = create<GameState>((set, get) => ({
   stage: "title",
   registered: loadRegistration(),
   torchReturn: null,
-  register: (r) => {
+  register: (full) => {
+    const r = keep(full);
     try {
       localStorage.setItem(REG_KEY, JSON.stringify(r));
     } catch {
