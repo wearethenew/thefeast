@@ -87,15 +87,26 @@ export const clock = (hhmm: string) => {
   return `${h % 12 || 12}:${String(m % 60).padStart(2, "0")}${h < 12 ? "am" : "pm"}`;
 };
 
+/** Self check-in opens this long (minutes) before each session starts. */
+export const CHECKIN_EARLY = 120;
+
 /**
- * Self check-in (/self-checkin): today's sessions (by the timetable), each started or not. Any that
- * has started today can be checked in to (a missed morning, in the evening); later ones can't yet,
+ * Self check-in (/self-checkin): today's sessions (by the timetable), each open or not (from 2 hours
+ * before it starts: CHECKIN_EARLY). Any that has opened today can be checked in to (a missed morning, in the evening); later ones can't yet,
  * and other days' never. Not a Feast day (trying it out): every session, started.
  */
 export function todaysSessions(at = new Date()) {
   const now = lagosNow(at);
   const list: { id: SessionId; from: string; to: string; note?: string }[] = now.day ? SCHEDULE[now.day] : SESSIONS.map((s) => ({ id: s.id, from: "00:00", to: "24:00" }));
-  return { day: now.day, sessions: list.map((s) => ({ ...s, started: now.minutes >= minutesOf(s.from) })) };
+  return {
+    day: now.day,
+    sessions: list.map((s) => {
+      const at = Math.max(0, minutesOf(s.from) - CHECKIN_EARLY);
+      const opens = `${String(Math.floor(at / 60)).padStart(2, "0")}:${String(at % 60).padStart(2, "0")}`;
+      // "started": open for check-in (from 2 hours before the session starts)
+      return { ...s, opens, started: now.minutes >= at };
+    }),
+  };
 }
 
 /**

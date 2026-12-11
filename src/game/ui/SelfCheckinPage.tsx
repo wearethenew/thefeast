@@ -91,7 +91,7 @@ function Sessions({ today, status, picked, setPicked }: { today: Today; status: 
                 <div className="text-[15px] font-semibold">{name}</div>
                 <div className="text-[12px] text-white/60">{hours(s, today.day)}</div>
               </div>
-              <div className="shrink-0 text-[13px]">Opens {clock(s.from)}</div>
+              <div className="shrink-0 text-[13px]">Check-in opens {clock(s.opens)}</div>
             </div>
           );
         if (!picked)

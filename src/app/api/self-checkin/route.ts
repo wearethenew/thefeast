@@ -34,8 +34,8 @@ function startedSessions(v: unknown): SessionId[] | string {
   const picked = sessions.filter((s) => s.started && asked.includes(s.id)).map((s) => s.id);
   if (picked.length && picked.length === new Set(asked).size) return picked;
   const next = sessions.find((s) => !s.started);
-  if (!sessions.some((s) => s.started)) return next ? `Check-in opens when the ${next.id} session starts, at ${clock(next.from)}.` : "Check-in is closed for today.";
-  return next && asked.includes(next.id) ? `The ${next.id} session hasn't started yet: it starts at ${clock(next.from)}.` : "Pick one of today's sessions that has started.";
+  if (!sessions.some((s) => s.started)) return next ? `Check-in for the ${next.id} session opens at ${clock(next.opens)}.` : "Check-in is closed for today.";
+  return next && asked.includes(next.id) ? `Check-in for the ${next.id} session opens at ${clock(next.opens)}.` : "Pick one of today's sessions that's open for check-in.";
 }
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
