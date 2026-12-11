@@ -51,3 +51,65 @@ export const sessionNow = (): SessionId => {
   return h < 12 ? "morning" : h < 16 ? "afternoon" : "evening";
 };
 export const sessionOf = (v: unknown): SessionId => SESSIONS.find((s) => s.id === v)?.id ?? sessionNow();
+
+/** The Feast's timetable (Lagos time), day by day: each session's start and end ("24:00": no set end). */
+export const SCHEDULE: Record<"fri" | "sat" | "sun", { id: SessionId; from: string; to: string; note?: string }[]> = {
+  fri: [
+    { id: "morning", from: "07:00", to: "12:30" },
+    { id: "evening", from: "18:00", to: "21:00" },
+  ],
+  sat: [
+    { id: "morning", from: "09:00", to: "13:00" },
+    { id: "afternoon", from: "14:00", to: "15:30", note: "Breakouts" },
+    { id: "evening", from: "16:30", to: "21:00" },
+  ],
+  sun: [
+    { id: "morning", from: "09:00", to: "13:30" },
+    { id: "evening", from: "16:00", to: "24:00" },
+  ],
+};
+export const FEAST_DATES = { "2026-12-11": "fri", "2026-12-12": "sat", "2026-12-13": "sun" } as const;
+export const DAY_NAMES = { fri: "Friday 11 Dec", sat: "Saturday 12 Dec", sun: "Sunday 13 Dec" } as const;
+export type FeastDay = keyof typeof SCHEDULE;
+const minutesOf = (hhmm: string) => Number(hhmm.slice(0, 2)) * 60 + Number(hhmm.slice(3, 5));
+/** Today in Lagos: its date and, during The Feast, which day it is. */
+export function lagosNow(at = new Date()) {
+  const parts = new Intl.DateTimeFormat("en-CA", { timeZone: "Africa/Lagos", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).formatToParts(at);
+  const v = (t: string) => parts.find((p) => p.type === t)?.value ?? "";
+  const date = `${v("year")}-${v("month")}-${v("day")}`;
+  return { date, day: (FEAST_DATES as Record<string, FeastDay>)[date] ?? null, minutes: Number(v("hour")) * 60 + Number(v("minute")) };
+}
+/** "7:00am", "12:30pm". */
+export const clock = (hhmm: string) => {
+  const m = minutesOf(hhmm);
+  if (m >= 24 * 60) return "late";
+  const h = Math.floor(m / 60);
+  return `${h % 12 || 12}:${String(m % 60).padStart(2, "0")}${h < 12 ? "am" : "pm"}`;
+};
+
+/**
+ * Self check-in (/self-checkin): today's sessions (by the timetable), each started or not. Any that
+ * has started today can be checked in to (a missed morning, in the evening); later ones can't yet,
+ * and other days' never. Not a Feast day (trying it out): every session, started.
+ */
+export function todaysSessions(at = new Date()) {
+  const now = lagosNow(at);
+  const list: { id: SessionId; from: string; to: string; note?: string }[] = now.day ? SCHEDULE[now.day] : SESSIONS.map((s) => ({ id: s.id, from: "00:00", to: "24:00" }));
+  return { day: now.day, sessions: list.map((s) => ({ ...s, started: now.minutes >= minutesOf(s.from) })) };
+}
+
+/**
+ * The session on now, or the next one, across the Feast's three days (for the hall's main screen):
+ * its day, start and end (ms), and whether it's on. By the timetable, not the self check-in's grace
+ * after the end. null once the Feast is over.
+ */
+export function sessionAt(at = Date.now()) {
+  for (const [date, day] of Object.entries(FEAST_DATES) as [string, FeastDay][]) {
+    for (const s of SCHEDULE[day]) {
+      const startsAt = Date.parse(`${date}T${s.from}:00+01:00`);
+      const endsAt = s.to >= "24:00" ? Date.parse(`${date}T00:00:00+01:00`) + 86_400_000 : Date.parse(`${date}T${s.to}:00+01:00`);
+      if (at < endsAt) return { day, ...s, startsAt, endsAt, live: at >= startsAt };
+    }
+  }
+  return null;
+}

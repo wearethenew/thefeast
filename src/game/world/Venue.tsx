@@ -35,6 +35,7 @@ import {
 } from "../crowd/flows";
 import { MINISTERS } from "../data/ministers";
 import { COUNTDOWN_VIDEO, FEAST_START } from "../data/media";
+import { FEAST_DATES, sessionAt } from "../data/checkin";
 import { axes, bindKeyboard } from "../input";
 import { SONG_VOLUME, setBillboardVolume, setSongQuiet } from "../billboardAudio";
 import { useGame, type VenueSpot } from "../store";
@@ -230,12 +231,12 @@ const PLAYLIST = MINISTERS.flatMap((m) =>
 
 /** Days, hours, minutes and seconds to the Feast, ticking. */
 /**
- * When the hall's main screen counts down to: today's start in Lagos from its address
- * (/hall?start=17:30), otherwise the Feast's own start.
+ * A fixed time for the hall's main screen to count down to, today in Lagos, from its address
+ * (/hall?start=17:30); otherwise (null) it follows the timetable, session by session (HallCountdown).
  */
 function hallStart() {
   const m = typeof window !== "undefined" ? new URLSearchParams(window.location.search).get("start")?.match(/^(\d{1,2}):(\d{2})$/) : null;
-  if (!m) return FEAST_START;
+  if (!m) return null;
   const date = new Intl.DateTimeFormat("en-CA", { timeZone: "Africa/Lagos" }).format(new Date());
   return Date.parse(`${date}T${m[1].padStart(2, "0")}:${m[2]}:00+01:00`);
 }
@@ -300,6 +301,46 @@ function Countdown({ target = FEAST_START, size = 1 }: { target?: number; size?:
   );
 }
 
+const SESSION_NAME = { morning: "MORNING", afternoon: "AFTERNOON", evening: "EVENING" } as const;
+const DAY_NAME = { fri: "FRIDAY", sat: "SATURDAY", sun: "SUNDAY" } as const;
+
+/**
+ * The middle of the hall's main screen, under THE TORCH: the countdown to the next session (by the
+ * timetable in data/checkin.ts), "we're live" while one is on, then the countdown to the one after.
+ * A fixed start in the address (/hall?start=17:30) counts down to that instead.
+ */
+function HallCountdown({ fixed }: { fixed: number | null }) {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const t = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(t);
+  }, []);
+  const line = { letterSpacing: "0.35em", fontSize: 30, margin: "26px 0 18px", opacity: 0.85 } as const;
+  if (fixed !== null)
+    return (
+      <>
+        <div style={line}>STARTING IN</div>
+        <Countdown target={fixed} size={2.4} />
+      </>
+    );
+  const s = sessionAt(now);
+  if (!s)
+    return (
+      <div style={{ ...line, fontSize: 40, letterSpacing: "0.25em", color: "#ffc634", opacity: 1 }}>
+        THANK YOU FOR COMING · SEE YOU AT THE FEAST 2027
+      </div>
+    );
+  const today = new Intl.DateTimeFormat("en-CA", { timeZone: "Africa/Lagos" }).format(new Date(now));
+  const sameDay = (FEAST_DATES as Record<string, string>)[today] === s.day;
+  const name = `${sameDay ? "" : `${DAY_NAME[s.day]} · `}${SESSION_NAME[s.id]} SESSION${s.note ? ` · ${s.note.toUpperCase()}` : ""}`;
+  return (
+    <>
+      <div style={line}>{s.live ? `${name} · NOW` : `${name} STARTS IN`}</div>
+      <Countdown target={s.startsAt} size={2.4} />
+    </>
+  );
+}
+
 /** The LED wall: the video in the middle, Feast art either side, and the playlist along the bottom. */
 function LedWall() {
   const now = useGame((s) => s.nowPlaying);
@@ -357,8 +398,7 @@ function LedWall() {
             >
               THE TORCH
             </div>
-            <div style={{ letterSpacing: "0.35em", fontSize: 30, margin: "26px 0 18px", opacity: 0.85 }}>STARTING IN</div>
-            <Countdown target={start} size={2.4} />
+            <HallCountdown fixed={start} />
           </div>
         </Html>
       </group>
