@@ -10,8 +10,23 @@ export function HallScreen() {
   useEffect(() => {
     const on = () => setFull(!!document.fullscreenElement);
     document.addEventListener("fullscreenchange", on);
-    return () => document.removeEventListener("fullscreenchange", on);
+    // the main screen runs full screen (no tabs or address bar): browsers only allow that after a
+    // click or a key, so any click or key on the page does it
+    const go = () => {
+      if (!document.fullscreenElement) document.documentElement.requestFullscreen?.().catch(() => {});
+    };
+    window.addEventListener("pointerdown", go);
+    window.addEventListener("keydown", go);
+    return () => {
+      document.removeEventListener("fullscreenchange", on);
+      window.removeEventListener("pointerdown", go);
+      window.removeEventListener("keydown", go);
+    };
   }, []);
+  // full screen: no mouse pointer on the wall
+  useEffect(() => {
+    document.documentElement.style.cursor = full ? "none" : "";
+  }, [full]);
   return (
     <div className="pointer-events-none fixed inset-0 z-10 text-white">
       <div className="absolute left-8 top-6 drop-shadow-[0_2px_12px_rgba(0,0,0,0.8)]">
@@ -36,7 +51,7 @@ export function HallScreen() {
           className="pointer-events-auto absolute bottom-6 left-6 rounded-full bg-black/60 px-4 py-2 text-[13px] text-white/85"
           onClick={() => document.documentElement.requestFullscreen?.().catch(() => {})}
         >
-          ⛶ Full screen
+          ⛶ Click anywhere for full screen
         </button>
       )}
     </div>

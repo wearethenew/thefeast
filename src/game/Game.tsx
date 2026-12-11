@@ -199,6 +199,16 @@ function Overlay() {
   }
 }
 
+/** The hall screen's size in CSS pixels (2560 × 640 real pixels by default), or null to fill the window. */
+function wallSize(): { w: number; h: number } | null {
+  const q = new URLSearchParams(window.location.search);
+  if (q.has("fit")) return null;
+  const w = Number(q.get("w")) || 2560;
+  const h = Number(q.get("h")) || 640;
+  const dpr = window.devicePixelRatio || 1;
+  return { w: w / dpr, h: h / dpr };
+}
+
 export default function Game({ display = false }: { /** The hall's main screen (/hall). */ display?: boolean } = {}) {
   const [lost, setLost] = useState(false);
   // the hall's main screen: straight into the Main Hall, before anything is drawn
@@ -253,8 +263,16 @@ export default function Game({ display = false }: { /** The hall's main screen (
     if (st) useGame.getState().debugJump(st as never);
   }, []);
 
+  // the hall's main screen is 2560 × 640 (the LED wall): drawn at exactly that many screen pixels,
+  // in the middle of the window (black round it). ?fit fills the window instead; ?w=…&h=… another size.
+  const [wall] = useState(() => (display && typeof window !== "undefined" ? wallSize() : null));
+
   return (
-    <div className="fixed inset-0 select-none">
+    <div
+      className={wall ? "fixed left-1/2 top-1/2 select-none overflow-hidden shadow-[0_0_0_100vmax_#000]" : "fixed inset-0 select-none"}
+      // (the transform also makes the box what the fixed overlays inside it fill, not the whole window)
+      style={wall ? { width: wall.w, height: wall.h, transform: "translate(-50%, -50%)" } : undefined}
+    >
       <Canvas
         shadows={!LITE}
         dpr={LITE ? 1 : [1, 1.5]}
