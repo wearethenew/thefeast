@@ -224,12 +224,21 @@ async function handle(req: Request) {
       const name = `${r.first_name ?? ""} ${r.last_name ?? ""}`.toLowerCase();
       return words.every((w) => name.includes(w));
     };
+    // best first: a name that is what they typed, then one whose names start with it, then the
+    // rest; the latest registration first among equals. Up to 25.
+    const score = (r: Reg) => {
+      if (digits.length >= 4) return String(r.phone ?? "").replace(/\D/g, "").endsWith(digits) ? 0 : 1;
+      const names = `${r.first_name ?? ""} ${r.last_name ?? ""}`.toLowerCase().split(/[\s'-]+/).filter(Boolean);
+      return words.reduce((n, w) => n + (names.includes(w) ? 0 : names.some((x) => x.startsWith(w)) ? 1 : 3), 0);
+    };
     const rows = await guests();
     const hits = rows
-      .filter(match)
-      .slice(-8)
-      .reverse()
-      .map((r) => ({ ...person(r), phoneEnd: String(r.phone ?? "").replace(/\D/g, "").slice(-4) }));
+      .map((r, i) => ({ r, i }))
+      .filter(({ r }) => match(r))
+      .map(({ r, i }) => ({ r, i, s: score(r) }))
+      .sort((a, b) => a.s - b.s || b.i - a.i)
+      .slice(0, 25)
+      .map(({ r }) => ({ ...person(r), phoneEnd: String(r.phone ?? "").replace(/\D/g, "").slice(-4) }));
     // and those who signed up on Facebook but never registered (anyone who did is above already)
     const fromFacebook = (await leads())
       .filter((l) => match(l) && !registeredAs(rows, l))

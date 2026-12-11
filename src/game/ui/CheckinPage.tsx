@@ -179,6 +179,9 @@ function Desk({ pin, onLock }: { pin: string; onLock: () => void }) {
             setScan({ kind: "bad", ticket, title: "Ticket not found", text: e.status === 404 ? "No one registered with this ticket. Search by their name or phone below." : e.message });
             return;
           }
+          // said on screen: no connection (or slow), and that it's still trying; Cancel stops it
+          const offline = (typeof navigator !== "undefined" && navigator.onLine === false) || /connection/i.test(e.message);
+          setScan({ kind: "checking", ticket, trouble: offline ? "No internet connection. Still trying…" : "The server is slow to answer. Still trying…" });
           await new Promise((r) => setTimeout(r, Math.min(800 + tries * 400, 3000)));
         }
       }
@@ -282,7 +285,7 @@ function Desk({ pin, onLock }: { pin: string; onLock: () => void }) {
           <Card look={look} session={session} place={place} busy={busy} onCheckIn={checkIn} onClose={() => (setLook(null), setErr(""))} />
         ) : (
           <>
-            <Scanner active={scanning} state={scan} onCode={onCode} onDismiss={() => setScan({ kind: "looking" })} />
+            <Scanner active={scanning} state={scan} onCode={onCode} onDismiss={() => (lookups.current++, setScan({ kind: "looking" }))} />
             {err && <p className="mt-3 rounded-lg bg-red-500/15 px-3 py-2 text-center text-[14px] text-red-200">{err}</p>}
             <TicketEntry disabled={scan.kind === "checking"} onTicket={open} />
             <Search pin={pin} onPick={(r) => (r.lead ? (setErr(""), setLook({ person: r, validToday: null, checkedIn: null })) : open(r.ticket))} onError={fail} />
@@ -365,7 +368,7 @@ function DayBanner({
   );
 }
 
-type ScanState = { kind: "looking" } | { kind: "checking"; ticket: string } | { kind: "bad"; title: string; text: string; ticket?: string };
+type ScanState = { kind: "looking" } | { kind: "checking"; ticket: string; /** why it's still trying (no connection, slow) */ trouble?: string } | { kind: "bad"; title: string; text: string; ticket?: string };
 
 /** Scans a second: how often the camera's picture is read for a QR code. */
 const SCAN_EVERY = 90;
@@ -519,6 +522,14 @@ function Scanner({ active, state, onCode, onDismiss }: { active: boolean; state:
             <Spinner />
             <div className="mt-3 text-[18px] font-black">Checking ticket…</div>
             <div className="mt-1 font-mono text-[15px] text-white/85">{state.ticket}</div>
+            {state.trouble && (
+              <>
+                <div className="mt-3 max-w-xs rounded-lg bg-amber-500/25 px-3 py-1.5 text-[14px] font-semibold text-amber-100">{state.trouble}</div>
+                <button className="mt-3 rounded-full bg-white/15 px-5 py-2 text-[14px] font-semibold" onClick={onDismiss}>
+                  Cancel
+                </button>
+              </>
+            )}
           </div>
         )}
         {state.kind === "bad" && (
@@ -540,7 +551,7 @@ function Scanner({ active, state, onCode, onDismiss }: { active: boolean; state:
             ⟲ Switch camera
           </button>
         )}
-        {camErr && <div className="absolute inset-0 flex items-center justify-center bg-black/80 p-6 text-center text-[14px] text-white/85">{camErr}</div>}
+        {camErr && state.kind === "looking" && <div className="absolute inset-0 flex items-center justify-center bg-black/80 p-6 text-center text-[14px] text-white/85">{camErr}</div>}
       </div>
     </div>
   );

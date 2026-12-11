@@ -93,9 +93,32 @@ const lagosTime = (d: Date) => new Intl.DateTimeFormat("en-GB", { timeZone: "Afr
 
 /** When someone was checked in to each place today (by `places`), or null. */
 export async function checkedIn(day: Day, ticket: string, places: Place[], fresh = false): Promise<Record<Place, string | null>> {
-  const mine = merged(await rows(fresh), ticket.toUpperCase());
-  return Object.fromEntries(places.map((p) => [p, mine[columnOf(day, p)] ? momentOf(day, mine[columnOf(day, p)]) : null]));
+  const t = ticket.toUpperCase();
+  const mine = merged(await rows(fresh), t);
+  const cell = (p: Place) => mine[columnOf(day, p)] || justNow(t, columnOf(day, p));
+  return Object.fromEntries(places.map((p) => [p, cell(p) ? momentOf(day, cell(p)!) : null]));
 }
+
+// Check-ins this server wrote a moment ago, kept 10 minutes: a read of the sheet that was already
+// under way when one was written doesn't have it yet, and mustn't make it look not done (or let
+// a second registrar check the same person in again, or give them a second row).
+const recent = new Map<string, { cell: string; at: number }>();
+const rowOf = new Map<string, number>();
+const KEEP = 10 * 60_000;
+function justNow(ticket: string, col: string) {
+  const r = recent.get(`${ticket}/${col}`);
+  return r && Date.now() - r.at < KEEP ? r.cell : undefined;
+}
+function remember(ticket: string, col: string, cell: string, row: number | null) {
+  const now = Date.now();
+  for (const [k, v] of recent) if (now - v.at > KEEP) recent.delete(k);
+  recent.set(`${ticket}/${col}`, { cell, at: now });
+  if (row && row > 1) rowOf.set(ticket, row);
+}
+
+// One check-in at a time for the same person (two registrars, or a double tap, at once): the
+// second waits for the first, then finds them in already.
+const queue = new Map<string, Promise<unknown>>();
 
 type Who = { ticket: string; firstName: string; lastName: string };
 type Picks = { gender: string; top: string; bottom: string; station: string };
@@ -104,11 +127,20 @@ type Picks = { gender: string; top: string; bottom: string; station: string };
  * Checks someone in to `place` today: the time in their row, under that column (their row made
  * the first time). When they're in already: when, and nothing written.
  */
-export async function markIn(day: Day, who: Who, place: Place, picks: Picks): Promise<{ at: string; already: boolean }> {
+export function markIn(day: Day, who: Who, place: Place, picks: Picks): Promise<{ at: string; already: boolean }> {
+  const ticket = who.ticket.toUpperCase();
+  const prev = queue.get(ticket) ?? Promise.resolve();
+  const next = prev.catch(() => {}).then(() => markInNow(day, who, place, picks));
+  queue.set(ticket, next);
+  next.finally(() => queue.get(ticket) === next && queue.delete(ticket)).catch(() => {});
+  return next;
+}
+
+async function markInNow(day: Day, who: Who, place: Place, picks: Picks): Promise<{ at: string; already: boolean }> {
   const ticket = who.ticket.toUpperCase();
   const col = columnOf(day, place);
   const all = await rows(true);
-  const before = merged(all, ticket)[col];
+  const before = merged(all, ticket)[col] || justNow(ticket, col);
   if (before) return { at: momentOf(day, before) ?? new Date().toISOString(), already: true };
 
   const now = new Date();
@@ -119,11 +151,13 @@ export async function markIn(day: Day, who: Who, place: Place, picks: Picks): Pr
   const headers = [...BASE, ...FEAST_COLUMNS, col];
 
   // their row, as just read (the sheet row: 1 is the headers)
+  // (or the row this server gave them a moment ago, when the read doesn't have it yet)
   const i = all.findLastIndex((r) => same(r, ticket));
-  const at = i >= 0 ? i + 2 : -1;
+  const at = i >= 0 ? i + 2 : (rowOf.get(ticket) ?? -1);
   try {
     if (at > 0) await updateCells(TAB, headers, at, values);
-    else await appendRow(TAB, headers, { ticket_id: ticket, first_name: who.firstName, last_name: who.lastName, ...values });
+    else remember(ticket, col, time, await appendRow(TAB, headers, { ticket_id: ticket, first_name: who.firstName, last_name: who.lastName, ...values }));
+    remember(ticket, col, time, at > 0 ? at : null);
   } catch (e) {
     console.error("[attendance] writing", String(e).slice(0, 300));
     throw slow();

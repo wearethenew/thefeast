@@ -18,7 +18,8 @@ const FRESH = 60_000;
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const slow = () => Object.assign(new Error("Couldn't reach the guest list (Google Sheets). Try again in a moment."), { slow: true });
 
-let mem: { rows: Reg[]; at: number } | null = null;
+/** The last read: its rows, when it finished (at) and when it was started (from). */
+let mem: { rows: Reg[]; at: number; from: number } | null = null;
 let reading: Promise<Reg[]> | null = null;
 let readingSince = 0;
 
@@ -28,13 +29,14 @@ function readSheet(): Promise<Reg[]> {
   if (reading && Date.now() - readingSince > 12_000) reading = null;
   if (!reading) readingSince = Date.now();
   reading ??= (async () => {
+    const from = Date.now();
     try {
       for (let attempt = 0; ; attempt++) {
         try {
           const rows = await rowsOfOrThrow("registrations");
           // (an empty answer from a sheet that has people in it is a hiccup, not everyone leaving)
           if (!rows.length && mem?.rows.length) return mem.rows;
-          mem = { rows, at: Date.now() };
+          mem = { rows, at: Date.now(), from };
           return rows;
         } catch (e) {
           console.error("[guests] reading the sheet", String(e).slice(0, 300));
@@ -78,9 +80,17 @@ export async function findGuest(ticket: string): Promise<Reg | null> {
   const t = ticket.toUpperCase();
   const known = [...(await guests())].reverse().find((r) => same(r, t));
   if (known) return known;
-  // not in the last read: the sheet itself, now (unless it was read this very moment)
-  if (mem && Date.now() - mem.at < 3000) return null;
-  return [...(await readSheet())].reverse().find((r) => same(r, t)) ?? null;
+  // not in the last read: the sheet itself, now. Only a read started after this question was
+  // asked can say "not there" (one already under way may have begun before someone registered,
+  // and a pass issued a second ago must never come back "not found").
+  const asked = Date.now();
+  for (let i = 0; i < 2; i++) {
+    const rows = await readSheet();
+    const hit = [...rows].reverse().find((r) => same(r, t));
+    if (hit) return hit;
+    if (mem && mem.from >= asked) return null;
+  }
+  return null;
 }
 
 /**
