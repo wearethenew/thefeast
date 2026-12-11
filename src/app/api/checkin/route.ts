@@ -1,5 +1,4 @@
 import { after } from "next/server";
-import { timingSafeEqual } from "node:crypto";
 import QRCode from "qrcode";
 import { BOTTOMS, GENDERS, SESSIONS, TOPS, readTicket, sessionOf, type SessionId } from "@/game/data/checkin";
 import { DAYS, daysFull, daysPass, pickedDays } from "@/server/days";
@@ -10,9 +9,11 @@ import { confirmation, referralCode, ticketId } from "@/server/register";
 import { addGuest, findGuest, guests, guestsNow } from "@/server/guests";
 import { rowsOf, rowsOfOrThrow, save } from "@/server/storage";
 import { BREAKOUTS } from "@/game/data/breakouts";
+import { registrarOk } from "@/server/registrars";
 import { bad, clean } from "@/server/validate";
 
-// The registrars' check-in at the door (/checkin). Only with the registrars' PIN (CHECKIN_PIN):
+// The registrars' check-in at the door (/checkin). Only with the registrars' PIN (CHECKIN_PIN) or a
+// code from the sheet's Registrars tab (registrars.ts):
 // it shows who registered. One check-in per person per session of the day.
 //   { action: "ping" }                                   → is the PIN right?
 //   { action: "lookup", ticket, session? }               → who it is, their days, checked in for this
@@ -35,14 +36,6 @@ import { bad, clean } from "@/server/validate";
 // session (see attendance.ts). The hall's main screen reads it from there too.
 
 type Reg = Record<string, unknown>;
-
-function pinOk(req: Request) {
-  const want = process.env.CHECKIN_PIN?.trim();
-  if (!want) return null;
-  const got = Buffer.from(String(req.headers.get("x-checkin-pin") ?? "").trim());
-  const w = Buffer.from(want);
-  return got.length === w.length && timingSafeEqual(got, w);
-}
 
 // Registrations: from the sheet, via guests.ts (the last read kept a minute; a ticket not in it
 // reads the sheet again). The Facebook sign-ups: their tab, kept 5 minutes.
@@ -194,7 +187,7 @@ async function registerLead(lead: Reg, day: ReturnType<typeof today>): Promise<R
 }
 
 export async function POST(req: Request) {
-  const ok = pinOk(req);
+  const ok = await registrarOk(String(req.headers.get("x-checkin-pin") ?? ""));
   if (ok === null) return bad("Check-in isn't set up yet (no registrar PIN on the server)", 503);
   if (!ok) {
     await sleep(600);
