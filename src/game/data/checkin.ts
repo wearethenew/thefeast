@@ -38,7 +38,7 @@ export const readTicket = (v: string) => {
 
 /**
  * The sessions of a Feast day. Someone is checked in once per session; the registrar's phone picks
- * the session by the time in Lagos (before noon, before 4 pm, after), and the registrar can change it.
+ * the session by the timetable (SCHEDULE: only the day's own sessions), and the registrar can change it.
  */
 export const SESSIONS = [
   { id: "morning", label: "Morning" },
@@ -47,10 +47,14 @@ export const SESSIONS = [
 ] as const;
 export type SessionId = (typeof SESSIONS)[number]["id"];
 export const sessionNow = (): SessionId => {
+  // a Feast day: the session on now (by the timetable), else the latest open for check-in, else the first
+  const today = todaysSessions();
+  if (today.day) return (today.sessions.find((s) => s.on) ?? [...today.sessions].reverse().find((s) => s.started) ?? today.sessions[0]).id;
   const h = Number(new Intl.DateTimeFormat("en-GB", { timeZone: "Africa/Lagos", hour: "numeric", hourCycle: "h23" }).format(new Date()));
   return h < 12 ? "morning" : h < 16 ? "afternoon" : "evening";
 };
-export const sessionOf = (v: unknown): SessionId => SESSIONS.find((s) => s.id === v)?.id ?? sessionNow();
+/** The session asked for, if it's one of today's (Friday and Sunday have no afternoon); else the one by the clock. */
+export const sessionOf = (v: unknown): SessionId => todaysSessions().sessions.find((s) => s.id === v)?.id ?? sessionNow();
 
 /** The Feast's timetable (Lagos time), day by day: each session's start and end ("24:00": no set end). */
 export const SCHEDULE: Record<"fri" | "sat" | "sun", { id: SessionId; from: string; to: string; note?: string }[]> = {
@@ -104,7 +108,7 @@ export function todaysSessions(at = new Date()) {
       const at = Math.max(0, minutesOf(s.from) - CHECKIN_EARLY);
       const opens = `${String(Math.floor(at / 60)).padStart(2, "0")}:${String(at % 60).padStart(2, "0")}`;
       // "started": open for check-in (from 2 hours before the session starts)
-      return { ...s, opens, started: now.minutes >= at };
+      return { ...s, opens, started: now.minutes >= at, on: now.minutes >= minutesOf(s.from) && now.minutes < minutesOf(s.to) };
     }),
   };
 }

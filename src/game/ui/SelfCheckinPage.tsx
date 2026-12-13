@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { INSTALLATIONS } from "../data/places";
-import { DAY_NAMES, SESSIONS, clock, lagosNow, todaysSessions, type FeastDay, type SessionId } from "../data/checkin";
+import { DAY_NAMES, SESSIONS, clock, lagosNow, sessionNow, todaysSessions, type FeastDay, type SessionId } from "../data/checkin";
 import { useGame } from "../store";
 import { PageFrame } from "./PageFrame";
 import { Shell, field, label, post } from "./Shell";
@@ -166,7 +166,7 @@ export default function SelfCheckinPage() {
     };
   }, [mode, theTicket, ticketReady, qrDay]);
 
-  // to tick: those started and not checked in; the latest of them ticked to begin with
+  // to tick: those open and not checked in; the one on now (or the latest) ticked to begin with
   const known = mode === "register" ? {} : (status?.status ?? null);
   const can = today.sessions.filter((s) => s.started && !known?.[s.id]).map((s) => s.id);
   const [picked, setPicked] = useState<SessionId[]>([]);
@@ -175,7 +175,10 @@ export default function SelfCheckinPage() {
     const ids = canKey ? (canKey.split(",") as SessionId[]) : [];
     setPicked((p) => {
       const keep = p.filter((x) => ids.includes(x));
-      return keep.length ? keep : ids.slice(-1);
+      if (keep.length) return keep;
+      // the session on now (by the timetable) when it's one to tick, else the latest
+      const now = sessionNow();
+      return ids.includes(now) ? [now] : ids.slice(-1);
     });
   }, [canKey]);
 
@@ -325,7 +328,7 @@ export default function SelfCheckinPage() {
               <div>
                 <label className={label}>Your ticket ID</label>
                 <input className={`${field} font-bold uppercase tracking-wider`} value={ticket} onChange={(e) => setTicket(e.target.value)} placeholder="TF26-ABCD-EFGH" autoCapitalize="characters" autoCorrect="off" spellCheck={false} required />
-                <div className="mt-1.5 text-[12px] text-white/60">{status?.firstName ? `Hi ${status.firstName}! 👋` : "It's on your pass, in your confirmation email."}</div>
+                <div className="mt-1.5 text-[12px] text-white/60">{status?.firstName ? `Hi ${status.firstName}! 👋` : "It's on your pass in your confirmation email. Can't find it? Search your email for TF26."}</div>
               </div>
             )}
             <div>

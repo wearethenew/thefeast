@@ -47,7 +47,6 @@ import {
   AUD,
   AUD_GROUP,
   AUD_HEADING,
-  GALLERY,
   GATE,
   GATE_OPENING,
   HALL,
@@ -649,12 +648,14 @@ export const hallWatch = { points: [] as THREE.Vector3[] };
  * one side of the hall to the other (−1 … 1), in world coordinates.
  */
 export function displayView(sweep: number) {
-  const [px, pz] = audToLocal(9 + sweep * 7, AUD.z1 - GALLERY.depth - 1);
+  // (closer in than the back of the hall, a third of the way from the doors to the far wall, so
+  // the people coming in are big enough to make out)
+  const [px, pz] = audToLocal(-1.5 + sweep * 2.5, 5);
   const p = toWorld(THREE.MathUtils.clamp(px, HALL.x0 + 0.8, HALL.x1 - 0.8), THREE.MathUtils.clamp(pz, HALL.z0 + 0.8, HALL.z1 - 1.4));
   const [dx, dz] = audToLocal(AUD_DOOR.x + LOBBY + 1, AUD_DOOR.z);
   const [lx, lz] = audToLocal(LED.x, LED.z);
   const d = toWorld(dx, dz), l = toWorld(lx, lz);
-  return { pos: p.setY(5.6), look: new THREE.Vector3((d.x + l.x) / 2, (1.8 + LED.y) / 2, (d.z + l.z) / 2) };
+  return { pos: p.setY(4.8), look: new THREE.Vector3((d.x + l.x) / 2, (1.8 + LED.y) / 2, (d.z + l.z) / 2) };
 }
 
 /** Someone seated who joins the crowd (the hall's main screen hands its arrivals over, once sat). */
@@ -1514,7 +1515,7 @@ export function Venue({ world }: { world: LagosWorld }) {
       camera.position.copy(camPos.current);
       camera.lookAt(camLook.current);
       camera.updateMatrixWorld();
-      // the view just wide enough for all of them, with a margin (never narrower than 48°)
+      // the view just wide enough for all of them, with a margin (never narrower than 34°)
       let need = 0;
       const inv = camera.matrixWorldInverse;
       for (const p of mustSee) {
@@ -1522,7 +1523,7 @@ export function Venue({ world }: { world: LagosWorld }) {
         const depth = Math.max(0.1, -c.z);
         need = Math.max(need, Math.abs(c.y) / depth, Math.abs(c.x) / depth / cam.aspect);
       }
-      const want = THREE.MathUtils.clamp(THREE.MathUtils.radToDeg(2 * Math.atan(need / 0.82)), 48, 85);
+      const want = THREE.MathUtils.clamp(THREE.MathUtils.radToDeg(2 * Math.atan(need / 0.82)), 34, 85);
       const fov = first ? want : cam.fov + (want - cam.fov) * Math.min(1, dt * 2);
       if (Math.abs(fov - cam.fov) > 0.01) {
         cam.fov = fov;

@@ -199,14 +199,94 @@ function Overlay() {
   }
 }
 
-/** The hall screen's size in CSS pixels (2560 × 640 real pixels by default), or null to fill the window. */
-function wallSize(): { w: number; h: number } | null {
+/** The hall screen's size in real pixels: { w, h }, or "fit" to fill the window. */
+type WallPick = { w: number; h: number } | "fit";
+const WALL_KEY = "hall:size";
+/** The sizes offered in the hall screen's size picker (top-right corner, on hover). */
+const WALL_SIZES: { w: number; h: number; label?: string }[] = [
+  { w: 2560, h: 640, label: "LED wall (default)" },
+  { w: 1920, h: 480 },
+  { w: 3840, h: 960 },
+  { w: 1920, h: 1080, label: "Full HD" },
+  { w: 3840, h: 2160, label: "4K" },
+  { w: 1280, h: 720, label: "HD" },
+];
+/**
+ * The size the hall's screen is drawn at: from its address (?fit, or ?w=…&h=…), else the one picked
+ * on this screen (kept on it), else the LED wall's 2560 × 640.
+ */
+function wallPick(): WallPick {
   const q = new URLSearchParams(window.location.search);
-  if (q.has("fit")) return null;
-  const w = Number(q.get("w")) || 2560;
-  const h = Number(q.get("h")) || 640;
+  if (q.has("fit")) return "fit";
+  if (Number(q.get("w")) && Number(q.get("h"))) return { w: Number(q.get("w")), h: Number(q.get("h")) };
+  try {
+    const v = JSON.parse(localStorage.getItem(WALL_KEY) ?? "null");
+    if (v === "fit" || (v && Number(v.w) >= 320 && Number(v.h) >= 120)) return v;
+  } catch {
+    /* nothing kept */
+  }
+  return { w: 2560, h: 640 };
+}
+/** In CSS pixels (real pixels ÷ the screen's pixel ratio), or null to fill the window. */
+function wallSize(p: WallPick): { w: number; h: number } | null {
+  if (p === "fit") return null;
   const dpr = window.devicePixelRatio || 1;
-  return { w: w / dpr, h: h / dpr };
+  return { w: p.w / dpr, h: p.h / dpr };
+}
+
+/**
+ * The hall screen's size picker: nothing on screen until the mouse is over the top-right corner
+ * (so the wall never shows it); there, the sizes, a size of your own, or fill the window. Kept on
+ * this screen for next time.
+ */
+function WallSizer({ pick, setPick }: { pick: WallPick; setPick: (p: WallPick) => void }) {
+  const [w, setW] = useState(pick === "fit" ? "" : String(pick.w));
+  const [h, setH] = useState(pick === "fit" ? "" : String(pick.h));
+  const choose = (p: WallPick) => {
+    try {
+      localStorage.setItem(WALL_KEY, JSON.stringify(p));
+    } catch {
+      /* this visit only */
+    }
+    setPick(p);
+    if (p !== "fit") {
+      setW(String(p.w));
+      setH(String(p.h));
+    }
+  };
+  const on = (p: WallPick) => (p === "fit" ? pick === "fit" : pick !== "fit" && pick.w === p.w && pick.h === p.h);
+  const btn = (active: boolean) => `block w-full rounded px-2.5 py-1.5 text-left text-[13px] ${active ? "bg-[#f2b81f] font-semibold text-black" : "text-white/85 hover:bg-white/10"}`;
+  return (
+    <div className="group fixed right-0 top-0 z-[60] h-16 w-16 hover:h-auto hover:w-auto">
+      <div className="invisible m-3 w-60 rounded-lg border border-white/15 bg-black/90 p-3 text-white opacity-0 shadow-2xl backdrop-blur transition group-hover:visible group-hover:opacity-100">
+        <div className="mb-2 text-[11px] font-semibold uppercase tracking-[0.15em] text-white/60">Screen resolution</div>
+        {WALL_SIZES.map((s) => (
+          <button key={`${s.w}x${s.h}`} className={btn(on(s))} onClick={() => choose({ w: s.w, h: s.h })}>
+            {s.w} × {s.h}
+            {s.label ? <span className="ml-1.5 opacity-60">{s.label}</span> : null}
+          </button>
+        ))}
+        <button className={btn(on("fit"))} onClick={() => choose("fit")}>
+          Fill the window
+        </button>
+        <form
+          className="mt-2 flex items-center gap-1.5 border-t border-white/10 pt-2"
+          onSubmit={(e) => {
+            e.preventDefault();
+            const W = Math.round(Number(w));
+            const H = Math.round(Number(h));
+            if (W >= 320 && H >= 120 && W <= 8192 && H <= 8192) choose({ w: W, h: H });
+          }}
+        >
+          <input className="w-[68px] rounded bg-white/10 px-2 py-1 text-[13px] outline-none" value={w} onChange={(e) => setW(e.target.value)} inputMode="numeric" aria-label="Width" placeholder="W" />
+          <span className="text-white/50">×</span>
+          <input className="w-[68px] rounded bg-white/10 px-2 py-1 text-[13px] outline-none" value={h} onChange={(e) => setH(e.target.value)} inputMode="numeric" aria-label="Height" placeholder="H" />
+          <button className="rounded bg-white/15 px-2 py-1 text-[12px] font-semibold hover:bg-white/25">Set</button>
+        </form>
+        <div className="mt-1.5 text-[11px] text-white/45">Real pixels, kept on this screen.</div>
+      </div>
+    </div>
+  );
 }
 
 export default function Game({ display = false }: { /** The hall's main screen (/hall). */ display?: boolean } = {}) {
@@ -264,10 +344,14 @@ export default function Game({ display = false }: { /** The hall's main screen (
   }, []);
 
   // the hall's main screen is 2560 × 640 (the LED wall): drawn at exactly that many screen pixels,
-  // in the middle of the window (black round it). ?fit fills the window instead; ?w=…&h=… another size.
-  const [wall] = useState(() => (display && typeof window !== "undefined" ? wallSize() : null));
+  // in the middle of the window (black round it). ?fit fills the window instead; ?w=…&h=… another
+  // size; or the size picked in the top-right corner (on hover).
+  const [pick, setPick] = useState<WallPick | null>(() => (display && typeof window !== "undefined" ? wallPick() : null));
+  const wall = pick ? wallSize(pick) : null;
 
   return (
+    <>
+    {pick && <WallSizer pick={pick} setPick={setPick} />}
     <div
       className={wall ? "fixed left-1/2 top-1/2 select-none overflow-hidden shadow-[0_0_0_100vmax_#000]" : "fixed inset-0 select-none"}
       // (the transform also makes the box what the fixed overlays inside it fill, not the whole window)
@@ -323,5 +407,6 @@ export default function Game({ display = false }: { /** The hall's main screen (
         </div>
       )}
     </div>
+    </>
   );
 }

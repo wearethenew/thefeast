@@ -116,7 +116,7 @@ export function HallLive() {
       probe.lookAt(view.look);
       probe.updateMatrixWorld();
       for (const v of pts) {
-        if (v.distanceTo(view.pos) < 12) return false;
+        if (v.distanceTo(view.pos) < 7) return false;
         const n = v.clone().project(probe);
         if (Math.abs(n.x) > 0.75 || n.y < -0.75 || n.y > 0.7) return false;
       }

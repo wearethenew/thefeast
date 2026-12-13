@@ -2,7 +2,7 @@
 
 import jsQR from "jsqr";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { BOTTOMS, GENDERS, SESSIONS, TOPS, readTicket, sessionNow, type SessionId, type Swatch } from "../data/checkin";
+import { BOTTOMS, GENDERS, SESSIONS, TOPS, readTicket, sessionNow, todaysSessions, type SessionId, type Swatch } from "../data/checkin";
 import { BREAKOUTS } from "../data/breakouts";
 import { field, label } from "./Shell";
 
@@ -346,8 +346,9 @@ function DayBanner({
             ))}
           </div>
         ) : (
-        <div className="mt-2 grid grid-cols-3 gap-2" role="radiogroup" aria-label="Session">
-          {SESSIONS.map((s) => (
+        <div className={`mt-2 grid gap-2 ${todaysSessions().sessions.length === 2 ? "grid-cols-2" : "grid-cols-3"}`} role="radiogroup" aria-label="Session">
+          {/* only the day's own sessions (Friday and Sunday have no afternoon) */}
+          {SESSIONS.filter((s) => todaysSessions().sessions.some((x) => x.id === s.id)).map((s) => (
             <button
               key={s.id}
               role="radio"

@@ -148,23 +148,51 @@ const beamMaterial = (color: string) =>
     toneMapped: false,
     vertexShader: "varying float vY; varying vec3 vN; varying vec3 vV; void main(){ vY = uv.y; vec4 mv = modelViewMatrix * vec4(position, 1.0); vN = normalize(normalMatrix * normal); vV = normalize(-mv.xyz); gl_Position = projectionMatrix * mv; }",
     fragmentShader:
-      "uniform vec3 uColor; uniform float uLevel; varying float vY; varying vec3 vN; varying vec3 vV; void main(){ float edge = pow(abs(dot(vN, vV)), 1.5); float fade = pow(vY, 1.6); gl_FragColor = vec4(uColor * edge * fade * 0.55 * uLevel, 1.0); }",
+      "uniform vec3 uColor; uniform float uLevel; varying float vY; varying vec3 vN; varying vec3 vV; void main(){ float edge = pow(abs(dot(vN, vV)), 3.0); float fade = pow(vY, 1.8); gl_FragColor = vec4(uColor * edge * fade * 0.16 * uLevel, 1.0); }",
   });
+
+/**
+ * Fixtures in front of the middle of the screen throw no ray: seen from the seats their beams
+ * would cross the countdown, so they're beamless pars there, a lens with a soft glow round it.
+ */
+const MIDDLE = 9;
+const inMiddle = (x: number) => Math.abs(x) < MIDDLE;
+
+let haloMap: THREE.Texture | null = null;
+function halo() {
+  if (haloMap) return haloMap;
+  const c = document.createElement("canvas");
+  c.width = c.height = 64;
+  const g = c.getContext("2d")!;
+  const grad = g.createRadialGradient(32, 32, 0, 32, 32, 32);
+  grad.addColorStop(0, "rgba(255,255,255,1)");
+  grad.addColorStop(0.25, "rgba(255,255,255,0.35)");
+  grad.addColorStop(1, "rgba(255,255,255,0)");
+  g.fillStyle = grad;
+  g.fillRect(0, 0, 64, 64);
+  haloMap = new THREE.CanvasTexture(c);
+  return haloMap;
+}
+const haloMaterial = (color: THREE.ColorRepresentation) =>
+  new THREE.SpriteMaterial({ map: halo(), color, blending: THREE.AdditiveBlending, transparent: true, depthWrite: false, toneMapped: false, opacity: 0.55 });
 
 /** A moving head hanging from the truss: yoke, head, glowing lens and a sweeping beam of light. */
 function MovingHead({ x, color, seed }: { x: number; color: string; seed: number }) {
+  const ray = !inMiddle(x);
+  const glow = useMemo(() => haloMaterial(color), [color]);
   const pan = useRef<THREE.Group>(null);
   const tilt = useRef<THREE.Group>(null);
   const beam = useMemo(() => {
-    // open cone, apex at the lens, 11 m long, uv.y = 1 at the lens
-    const g = new THREE.CylinderGeometry(0.06, 1.1, 11, 20, 1, true);
+    // thin open cone, apex at the lens, 11 m long, uv.y = 1 at the lens
+    const g = new THREE.CylinderGeometry(0.03, 0.28, 11, 20, 1, true);
     g.translate(0, -5.5, 0);
     return g;
   }, []);
   const mat = useMemo(() => beamMaterial(color), [color]);
   useFrame(({ clock }) => {
     const t = clock.elapsedTime * 0.45 + seed;
-    if (pan.current) pan.current.rotation.y = Math.sin(t) * 0.7;
+    // the side heads sweep outward only, so their rays never come in across the screen
+    if (pan.current) pan.current.rotation.y = ray ? Math.sign(x) * (0.15 + (0.5 + 0.5 * Math.sin(t)) * 0.6) : Math.sin(t) * 0.7;
     // tilted out over the people (+z) and sweeping the front of the stage: never back onto the screen
     if (tilt.current) tilt.current.rotation.x = -0.6 + Math.sin(t * 1.3 + seed) * 0.42;
   });
@@ -188,7 +216,7 @@ function MovingHead({ x, color, seed }: { x: number; color: string; seed: number
             <circleGeometry args={[0.09, 16]} />
             <meshBasicMaterial color={new THREE.Color(color).multiplyScalar(4)} toneMapped={false} side={THREE.DoubleSide} />
           </mesh>
-          <mesh geometry={beam} material={mat} position={[0, -0.15, 0]} renderOrder={4} />
+          {ray ? <mesh geometry={beam} material={mat} position={[0, -0.15, 0]} renderOrder={4} /> : <sprite material={glow} position={[0, -0.18, 0]} scale={0.7} renderOrder={4} />}
         </group>
       </group>
     </group>
@@ -222,11 +250,13 @@ function Truss({ length }: { length: number }) {
  */
 function ColourBeam({ x, seed, aim = -0.75, length = 13 }: { x: number; seed: number; aim?: number; length?: number }) {
   const beam = useMemo(() => {
-    const g = new THREE.CylinderGeometry(0.07, 1.3, length, 20, 1, true);
+    const g = new THREE.CylinderGeometry(0.035, 0.32, length, 20, 1, true);
     g.translate(0, -length / 2, 0);
     return g;
   }, [length]);
   const mat = useMemo(() => beamMaterial("#ffffff"), []);
+  const ray = !inMiddle(x);
+  const glow = useMemo(() => haloMaterial("#ffffff"), []);
   const lens = useMemo(() => new THREE.MeshBasicMaterial({ toneMapped: false, side: THREE.DoubleSide }), []);
   const swing = useRef<THREE.Group>(null);
   useFrame(({ clock }) => {
@@ -234,6 +264,7 @@ function ColourBeam({ x, seed, aim = -0.75, length = 13 }: { x: number; seed: nu
     const hue = (seed * 0.137 + t * 0.06) % 1;
     (mat.uniforms.uColor.value as THREE.Color).setHSL(hue, 1, 0.55);
     lens.color.setHSL(hue, 1, 0.6).multiplyScalar(4);
+    glow.color.setHSL(hue, 1, 0.6);
     // a slow breathing sway, not a sweep
     if (swing.current) swing.current.rotation.z = Math.sin(t * 0.35 + seed) * 0.12;
   });
@@ -247,7 +278,7 @@ function ColourBeam({ x, seed, aim = -0.75, length = 13 }: { x: number; seed: nu
         <mesh position={[0, -0.16, 0]} rotation-x={Math.PI / 2} material={lens}>
           <circleGeometry args={[0.1, 14]} />
         </mesh>
-        <mesh geometry={beam} material={mat} position={[0, -0.16, 0]} renderOrder={4} />
+        {ray ? <mesh geometry={beam} material={mat} position={[0, -0.16, 0]} renderOrder={4} /> : <sprite material={glow} position={[0, -0.2, 0]} scale={0.8} renderOrder={4} />}
       </group>
     </group>
   );
