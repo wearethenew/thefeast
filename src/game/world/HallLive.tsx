@@ -114,11 +114,12 @@ export function HallLive() {
       probe.updateProjectionMatrix();
       probe.position.copy(view.pos);
       probe.lookAt(view.look);
+      probe.rotateX(-hallWatch.pitch);
       probe.updateMatrixWorld();
       for (const v of pts) {
         if (v.distanceTo(view.pos) < 7) return false;
         const n = v.clone().project(probe);
-        if (Math.abs(n.x) > 0.75 || n.y < -0.75 || n.y > 0.7) return false;
+        if (Math.abs(n.x) > 0.75 || n.y < hallWatch.floor + 0.05 || n.y > 0.7) return false;
       }
     }
     return true;

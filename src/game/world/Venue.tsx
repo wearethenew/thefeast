@@ -641,7 +641,13 @@ export function seatPath(seat: FreeSeat): [number, number][] {
  * The hall's main screen: where those checked in at the door are (walking in, or sat with their
  * name showing), in world coordinates. The drone keeps them in the picture too.
  */
-export const hallWatch = { points: [] as THREE.Vector3[] };
+export const hallWatch = {
+  points: [] as THREE.Vector3[],
+  /** How far (radians) the drone looks down from its aim, so all that matters sits above the welcome bar. */
+  pitch: 0,
+  /** Where the welcome bar's top is, in the picture (−1 bottom … 1 top): nothing that matters goes below it. */
+  floor: -0.75,
+};
 
 /**
  * The hall's main screen: where the drone is, and what it looks at, at a point of its glide from
@@ -1515,15 +1521,37 @@ export function Venue({ world }: { world: LagosWorld }) {
       camera.position.copy(camPos.current);
       camera.lookAt(camLook.current);
       camera.updateMatrixWorld();
-      // the view just wide enough for all of them, with a margin (never narrower than 34°)
-      let need = 0;
+      // The welcome bar across the bottom of the screen hides what's behind it: everything that
+      // matters is fitted into the picture above it (lo … hi), the drone looking down a little to
+      // put it there. The view just wide enough for all of them (never narrower than 34°).
+      const barTop = THREE.MathUtils.clamp(-1 + (2 * 100) / Math.max(1, frame.size.height), -0.75, 0.1);
+      const lo = barTop + 0.04, hi = 0.84;
+      let side = 0, aLo = Infinity, aHi = -Infinity;
       const inv = camera.matrixWorldInverse;
       for (const p of mustSee) {
         const c = p.clone().applyMatrix4(inv);
         const depth = Math.max(0.1, -c.z);
-        need = Math.max(need, Math.abs(c.y) / depth, Math.abs(c.x) / depth / cam.aspect);
+        const a = Math.atan2(c.y, depth);
+        aLo = Math.min(aLo, a);
+        aHi = Math.max(aHi, a);
+        side = Math.max(side, Math.abs(c.x) / depth / cam.aspect);
       }
-      const want = THREE.MathUtils.clamp(THREE.MathUtils.radToDeg(2 * Math.atan(need / 0.82)), 34, 85);
+      // tan(half the view): wide enough across, and for the height of it to fit between lo and hi
+      let t0 = side / 0.84, t1 = 10;
+      if (Math.atan(hi * t0) - Math.atan(lo * t0) < aHi - aLo)
+        for (let i = 0; i < 40; i++) {
+          const t = (t0 + t1) / 2;
+          if (Math.atan(hi * t) - Math.atan(lo * t) < aHi - aLo) t0 = t;
+          else t1 = t;
+        }
+      const want = THREE.MathUtils.clamp(THREE.MathUtils.radToDeg(2 * Math.atan(t0)), 34, 85);
+      const tw = Math.tan(THREE.MathUtils.degToRad(want) / 2);
+      // looking down by this much centres them between lo and hi
+      const pitch = THREE.MathUtils.clamp((Math.atan(hi * tw) + Math.atan(lo * tw)) / 2 - (aHi + aLo) / 2, -0.1, 0.5);
+      hallWatch.pitch = first ? pitch : hallWatch.pitch + (pitch - hallWatch.pitch) * Math.min(1, dt * 2);
+      hallWatch.floor = lo;
+      camera.rotateX(-hallWatch.pitch);
+      camera.updateMatrixWorld();
       const fov = first ? want : cam.fov + (want - cam.fov) * Math.min(1, dt * 2);
       if (Math.abs(fov - cam.fov) > 0.01) {
         cam.fov = fov;
